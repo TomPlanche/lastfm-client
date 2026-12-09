@@ -87,11 +87,19 @@ pub enum LastFmError {
 
 impl LastFmError {
     /// Check if this error is retryable
+    ///
+    /// These errors are retryable:
+    /// - an API error that Last.fm marks as temporary (codes 8, 11, 16 and 29),
+    /// - a rate limit,
+    /// - a network error (for example, a timeout or a lost connection),
+    /// - an HTTP 408, 500, 502, 503 or 504 response, which Last.fm returns when
+    ///   it is temporarily unavailable.
     #[must_use]
     pub const fn is_retryable(&self) -> bool {
         match self {
             Self::Api { retryable, .. } => *retryable,
             Self::RateLimited { .. } | Self::Network(_) => true,
+            Self::Http { status, .. } => matches!(*status, 408 | 500 | 502 | 503 | 504),
             _ => false,
         }
     }
@@ -190,6 +198,22 @@ mod tests {
 
         let parse_error = LastFmError::Parse(serde_json::from_str::<()>("invalid").unwrap_err());
         assert!(!parse_error.is_retryable());
+
+        for status in [408, 500, 502, 503, 504] {
+            let error = LastFmError::Http {
+                status,
+                source: None,
+            };
+            assert!(error.is_retryable(), "HTTP {status} must be retryable");
+        }
+
+        for status in [400, 401, 403, 404, 501] {
+            let error = LastFmError::Http {
+                status,
+                source: None,
+            };
+            assert!(!error.is_retryable(), "HTTP {status} must not be retryable");
+        }
     }
 
     #[test]

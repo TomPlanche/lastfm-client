@@ -18,10 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Paginated fetches no longer stop early when the limit is a multiple of 5000. For example, a fetch of 10000 items returned only 6000 items.
 - Debug builds no longer print the request URL, with the API key in it, to stderr. The client now logs with `tracing` at the `debug` level and replaces the API key with `REDACTED`.
 - `ConfigBuilder::build` now returns `LastFmError::Config` if the user agent is not a valid HTTP header value, or if `max_concurrent_requests` is 0.
+- The client now retries the HTTP status codes 408, 500, 502, 503 and 504. Last.fm returns these codes when it is temporarily unavailable. Before, `LastFmError::is_retryable` returned `false` for all `LastFmError::Http` errors, so one server error stopped the full fetch.
+- The client now reads a `Retry-After` header that contains an HTTP date (for example, `Wed, 21 Oct 2015 07:28:00 GMT`). Before, the client read only a number of seconds and ignored a date. If the date is in the past, the delay is zero.
 
 ### Added
 
 - `ReqwestClient::from_config`, to make a client that applies the timeout and the user agent of a `Config`.
+- `RetryPolicy::delay`, `RetryPolicy::with_jitter` and `RetryPolicy::jitter`, to control the jitter of the retry delays.
+- `ConfigBuilder::api_rate_limit_delay` and `Config::api_rate_limit_delay`, to set the delay before a retry after Last.fm error 29 ("Rate limit exceeded"). The default delay is 1 minute, as before.
+- `LastFmClient` now implements `Clone`. The clones share the configuration, the HTTP connection pool, the retry policy and the rate limiter.
+
+### Changed
+
+- The retry delays now have jitter by default. Each delay is a random value between half of `RetryPolicy::backoff` and the full backoff. Without jitter, clients that fail at the same time also retry at the same time. `LastFmClient::from_config` always uses jitter. If you make your own `RetryClient`, use `RetryPolicy::with_jitter(false)` to get the old fixed delays.
 
 ### Deprecated
 

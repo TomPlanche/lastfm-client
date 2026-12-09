@@ -21,6 +21,7 @@ pub struct Config {
     pub(crate) max_concurrent_requests: usize,
     pub(crate) retry_attempts: u32,
     pub(crate) rate_limit: Option<RateLimit>,
+    pub(crate) api_rate_limit_delay: Duration,
 }
 
 impl Config {
@@ -59,6 +60,12 @@ impl Config {
     pub const fn rate_limit(&self) -> Option<&RateLimit> {
         self.rate_limit.as_ref()
     }
+
+    /// Get the delay before a retry when Last.fm returns error code 29
+    #[must_use]
+    pub const fn api_rate_limit_delay(&self) -> Duration {
+        self.api_rate_limit_delay
+    }
 }
 
 /// Configuration builder for creating a `Config` instance
@@ -70,6 +77,7 @@ pub struct ConfigBuilder {
     max_concurrent_requests: Option<usize>,
     retry_attempts: Option<u32>,
     rate_limit: Option<RateLimit>,
+    api_rate_limit_delay: Option<Duration>,
 }
 
 impl ConfigBuilder {
@@ -170,6 +178,28 @@ impl ConfigBuilder {
         self
     }
 
+    /// Set the delay before a retry when Last.fm returns error code 29
+    /// ("Rate limit exceeded")
+    ///
+    /// Last.fm does not say how long to wait after this error. If not set,
+    /// defaults to 1 minute. A `Retry-After` header on an HTTP 429 response
+    /// has priority over this delay.
+    ///
+    /// # Example
+    /// ```
+    /// use lastfm_client::ConfigBuilder;
+    /// use std::time::Duration;
+    ///
+    /// let builder = ConfigBuilder::new()
+    ///     .api_key("key")
+    ///     .api_rate_limit_delay(Duration::from_secs(10));
+    /// ```
+    #[must_use]
+    pub const fn api_rate_limit_delay(mut self, delay: Duration) -> Self {
+        self.api_rate_limit_delay = Some(delay);
+        self
+    }
+
     /// Build the configuration
     ///
     /// # Errors
@@ -207,6 +237,9 @@ impl ConfigBuilder {
             max_concurrent_requests,
             retry_attempts: self.retry_attempts.unwrap_or(3),
             rate_limit: self.rate_limit,
+            api_rate_limit_delay: self
+                .api_rate_limit_delay
+                .unwrap_or(crate::client::RATE_LIMIT_DEFAULT_DELAY),
         })
     }
 
@@ -284,6 +317,18 @@ mod tests {
         assert_eq!(config.timeout(), Duration::from_secs(30));
         assert_eq!(config.max_concurrent_requests(), 5);
         assert_eq!(config.retry_attempts(), 3);
+        assert_eq!(config.api_rate_limit_delay(), Duration::from_mins(1));
+    }
+
+    #[test]
+    fn test_api_rate_limit_delay() {
+        let config = ConfigBuilder::new()
+            .api_key("test_key")
+            .api_rate_limit_delay(Duration::from_secs(10))
+            .build()
+            .unwrap();
+
+        assert_eq!(config.api_rate_limit_delay(), Duration::from_secs(10));
     }
 
     #[test]
