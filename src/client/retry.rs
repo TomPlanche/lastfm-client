@@ -140,11 +140,12 @@ impl<C: HttpClient + Send + Sync> HttpClient for RetryClient<C> {
                         .retry_after()
                         .unwrap_or_else(|| self.policy.backoff(attempts));
 
-                    // Log the retry attempt (in production, use tracing)
-                    #[cfg(debug_assertions)]
-                    eprintln!(
-                        "Retrying request (attempt {}/{}) after {:?}...",
-                        attempts, self.policy.max_attempts, delay
+                    tracing::debug!(
+                        attempt = attempts,
+                        max_attempts = self.policy.max_attempts,
+                        ?delay,
+                        error = %e,
+                        "retrying Last.fm request"
                     );
 
                     tokio::time::sleep(delay).await;

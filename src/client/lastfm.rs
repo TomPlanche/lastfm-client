@@ -84,17 +84,29 @@ impl LastFmClient {
     /// Returns an error if the API key is not set and cannot be loaded from environment
     pub fn new() -> Result<Self> {
         let config = ConfigBuilder::build_with_defaults()?;
-        Ok(Self::from_config(config))
+        Self::try_from_config(config)
     }
 
     /// Create a new `LastFmClient` from a configuration
     ///
-    /// This automatically sets up retry logic and rate limiting based on the configuration.
+    /// This automatically sets up the timeout, the user agent, retry logic and
+    /// rate limiting based on the configuration.
     /// Most users should use `builder()` instead.
+    ///
+    /// # Panics
+    /// Panics if the underlying HTTP client cannot be constructed (for example,
+    /// if the TLS backend cannot start). Use [`ConfigBuilder::build_client`] to
+    /// get an error instead.
     #[must_use]
+    #[allow(clippy::expect_used)]
     pub fn from_config(config: Config) -> Self {
+        Self::try_from_config(config).expect("failed to build the HTTP client")
+    }
+
+    /// Fallible version of [`LastFmClient::from_config`]
+    fn try_from_config(config: Config) -> Result<Self> {
         // Create base HTTP client
-        let base_client = ReqwestClient::new();
+        let base_client = ReqwestClient::from_config(&config)?;
 
         // Build the HTTP client with retry and rate limiting
         let retry_policy = RetryPolicy::exponential(config.retry_attempts());
@@ -110,10 +122,10 @@ impl LastFmClient {
             Arc::new(RetryClient::new(base_client, retry_policy))
         };
 
-        Self {
+        Ok(Self {
             config: Arc::new(config),
             http,
-        }
+        })
     }
 
     /// Create a new `LastFmClient` with a custom HTTP client
@@ -406,12 +418,15 @@ impl LastFmClient {
 impl ConfigBuilder {
     /// Build a `LastFmClient` directly from this builder
     ///
-    /// This is equivalent to calling `build().map(LastFmClient::from_config)`.
+    /// This is equivalent to calling `build().map(LastFmClient::from_config)`,
+    /// but it returns an error instead of a panic if the HTTP client cannot
+    /// be constructed.
     ///
     /// # Errors
-    /// Returns an error if the builder is missing required fields (e.g., API key).
+    /// Returns an error if the builder is missing required fields (e.g., API key),
+    /// or if the underlying HTTP client cannot be constructed.
     pub fn build_client(self) -> Result<LastFmClient> {
-        self.build().map(LastFmClient::from_config)
+        self.build().and_then(LastFmClient::try_from_config)
     }
 }
 

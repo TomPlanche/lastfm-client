@@ -44,7 +44,16 @@ pub const METHOD_PERSONAL_TAGS: &str = "user.getpersonaltags";
 pub const API_MAX_LIMIT: u32 = 1000;
 
 /// Multiplier for chunking large requests
+#[deprecated(
+    since = "5.1.1",
+    note = "no longer used: paginated fetches now use `Config::max_concurrent_requests`"
+)]
 pub const CHUNK_MULTIPLIER: u32 = 5;
 
 /// Size of each chunk for pagination
+#[deprecated(
+    since = "5.1.1",
+    note = "no longer used: paginated fetches now use `Config::max_concurrent_requests`"
+)]
+#[allow(deprecated)]
 pub const CHUNK_SIZE: u32 = API_MAX_LIMIT * CHUNK_MULTIPLIER;

@@ -133,7 +133,8 @@ impl ConfigBuilder {
 
     /// Set maximum concurrent requests
     ///
-    /// If not set, defaults to 5
+    /// This is the maximum number of pages that a paginated fetch requests at
+    /// the same time. It must be at least 1. If not set, defaults to 5
     #[must_use]
     pub const fn max_concurrent_requests(mut self, max: usize) -> Self {
         self.max_concurrent_requests = Some(max);
@@ -172,7 +173,9 @@ impl ConfigBuilder {
     /// Build the configuration
     ///
     /// # Errors
-    /// Returns an error if the API key is not set and cannot be loaded from environment
+    /// Returns an error if the API key is not set and cannot be loaded from environment,
+    /// if the user agent is not a valid HTTP header value, or if
+    /// `max_concurrent_requests` is 0.
     pub fn build(self) -> Result<Config> {
         // Try to get API key from builder, then from environment
         let api_key = self.api_key.or_else(|| {
@@ -181,13 +184,27 @@ impl ConfigBuilder {
             "API key is required. Set it via .api_key() or LAST_FM_API_KEY environment variable".to_string()
         ))?;
 
+        let user_agent = self
+            .user_agent
+            .unwrap_or_else(|| format!("async_lastfm/{}", env!("CARGO_PKG_VERSION")));
+        if reqwest::header::HeaderValue::from_str(&user_agent).is_err() {
+            return Err(LastFmError::Config(format!(
+                "user agent {user_agent:?} is not a valid HTTP header value"
+            )));
+        }
+
+        let max_concurrent_requests = self.max_concurrent_requests.unwrap_or(5);
+        if max_concurrent_requests == 0 {
+            return Err(LastFmError::Config(
+                "max_concurrent_requests must be at least 1".to_string(),
+            ));
+        }
+
         Ok(Config {
             api_key,
-            user_agent: self
-                .user_agent
-                .unwrap_or_else(|| format!("async_lastfm/{}", env!("CARGO_PKG_VERSION"))),
+            user_agent,
             timeout: self.timeout.unwrap_or(Duration::from_secs(30)),
-            max_concurrent_requests: self.max_concurrent_requests.unwrap_or(5),
+            max_concurrent_requests,
             retry_attempts: self.retry_attempts.unwrap_or(3),
             rate_limit: self.rate_limit,
         })
@@ -287,5 +304,25 @@ mod tests {
         let rate_limit = config.rate_limit().unwrap();
         assert_eq!(rate_limit.max_requests, 10);
         assert_eq!(rate_limit.per_duration, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn test_invalid_user_agent() {
+        let result = ConfigBuilder::new()
+            .api_key("test_key")
+            .user_agent("bad\nagent")
+            .build();
+
+        assert!(matches!(result.unwrap_err(), LastFmError::Config(_)));
+    }
+
+    #[test]
+    fn test_zero_max_concurrent_requests() {
+        let result = ConfigBuilder::new()
+            .api_key("test_key")
+            .max_concurrent_requests(0)
+            .build();
+
+        assert!(matches!(result.unwrap_err(), LastFmError::Config(_)));
     }
 }

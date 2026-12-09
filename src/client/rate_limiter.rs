@@ -81,8 +81,7 @@ impl RateLimiter {
         // Sleep outside the lock if needed
         if let Some(duration) = sleep_time {
             if duration > Duration::ZERO {
-                #[cfg(debug_assertions)]
-                eprintln!("Rate limit reached, sleeping for {duration:?}");
+                tracing::debug!(?duration, "rate limit reached, sleeping");
 
                 tokio::time::sleep(duration).await;
             }

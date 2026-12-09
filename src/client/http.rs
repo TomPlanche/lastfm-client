@@ -1,8 +1,19 @@
 use async_trait::async_trait;
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::time::Duration;
 
+use crate::config::Config;
 use crate::error::{LastFmError, LastFmErrorResponse, Result};
+
+/// Last.fm error code for "Rate limit exceeded"
+const RATE_LIMIT_ERROR_CODE: u32 = 29;
+
+/// Delay before a retry when Last.fm returns error code 29 without a `Retry-After` header
+const RATE_LIMIT_DEFAULT_DELAY: Duration = Duration::from_mins(1);
+
+/// Query parameters whose values must never appear in logs
+const SECRET_PARAMS: &[&str] = &["api_key"];
 
 /// Determine if a Last.fm API error code is retryable
 ///
@@ -34,6 +45,57 @@ fn extract_method_from_url(url: &str) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
+/// Return a copy of `url` that is safe to log: the values of the secret
+/// query parameters (such as `api_key`) are replaced with `REDACTED`.
+///
+/// If `url` cannot be parsed, a fixed placeholder is returned, so that a
+/// secret in a malformed URL cannot leak either.
+pub(crate) fn redact_url(url: &str) -> String {
+    let Ok(mut parsed) = url::Url::parse(url) else {
+        return "<invalid url>".to_string();
+    };
+
+    if parsed.query().is_some() {
+        let pairs: Vec<(String, String)> = parsed
+            .query_pairs()
+            .map(|(key, value)| {
+                let value = if SECRET_PARAMS.contains(&key.as_ref()) {
+                    "REDACTED".to_string()
+                } else {
+                    value.into_owned()
+                };
+                (key.into_owned(), value)
+            })
+            .collect();
+        parsed.query_pairs_mut().clear().extend_pairs(pairs);
+    }
+
+    parsed.into()
+}
+
+/// Convert a Last.fm error payload (`{"error": <code>, "message": "..."}`)
+/// into a [`LastFmError`].
+///
+/// Returns `None` if `json` is not an error payload. Error code 29 becomes
+/// [`LastFmError::RateLimited`]; every other code becomes [`LastFmError::Api`].
+fn api_error_from_json(json: &serde_json::Value, url: &str) -> Option<LastFmError> {
+    json.get("error")?;
+    let error = LastFmErrorResponse::deserialize(json).ok()?;
+
+    if error.error == RATE_LIMIT_ERROR_CODE {
+        return Some(LastFmError::RateLimited {
+            retry_after: Some(RATE_LIMIT_DEFAULT_DELAY),
+        });
+    }
+
+    Some(LastFmError::Api {
+        method: extract_method_from_url(url),
+        message: error.message,
+        error_code: error.error,
+        retryable: is_api_error_retryable(error.error),
+    })
+}
+
 /// HTTP client abstraction for making API requests
 #[async_trait]
 // `async_trait` adds `#[must_use]` to the boxed future that it returns.
@@ -50,17 +112,35 @@ pub struct ReqwestClient {
 }
 
 impl ReqwestClient {
-    #[must_use]
+    /// Create a client with the reqwest defaults (no timeout, reqwest user agent)
+    ///
+    /// Prefer [`ReqwestClient::from_config`], which applies the timeout and the
+    /// user agent of a [`Config`].
+    ///
     /// # Panics
     /// Panics if the underlying HTTP client cannot be constructed.
+    #[must_use]
     #[allow(clippy::expect_used)]
     pub fn new() -> Self {
         Self {
             client: reqwest::Client::builder()
-                .no_proxy()
                 .build()
                 .expect("failed to build reqwest client"),
         }
+    }
+
+    /// Create a client that applies the timeout and the user agent of `config`
+    ///
+    /// # Errors
+    /// Returns [`LastFmError::Network`] if the underlying HTTP client cannot be
+    /// constructed (for example, if the TLS backend cannot start).
+    pub fn from_config(config: &Config) -> Result<Self> {
+        let client = reqwest::Client::builder()
+            .timeout(config.timeout())
+            .user_agent(config.user_agent())
+            .build()?;
+
+        Ok(Self { client })
     }
 
     /// Create a new client with an existing reqwest client
@@ -96,29 +176,23 @@ impl HttpClient for ReqwestClient {
         }
 
         let body_text = response.text().await?;
+        let parsed = serde_json::from_str::<serde_json::Value>(&body_text);
 
         if !status.is_success() {
-            #[cfg(debug_assertions)]
-            eprintln!("HTTP error {status} for URL: {url}\nRaw body:\n{body_text}");
+            tracing::debug!(
+                status = status.as_u16(),
+                url = %redact_url(url),
+                body = %body_text,
+                "Last.fm returned an HTTP error"
+            );
 
-            // Try to parse as Last.fm API error response
-            if let Ok(error) = serde_json::from_str::<LastFmErrorResponse>(&body_text) {
-                let method = extract_method_from_url(url);
-                let retryable = is_api_error_retryable(error.error);
-
-                // Special handling for rate limit error code 29
-                if error.error == 29 {
-                    return Err(LastFmError::RateLimited {
-                        retry_after: Some(Duration::from_mins(1)), // Default 1 minute
-                    });
-                }
-
-                return Err(LastFmError::Api {
-                    method,
-                    message: error.message,
-                    error_code: error.error,
-                    retryable,
-                });
+            // Last.fm usually puts an error payload in the body
+            if let Some(error) = parsed
+                .as_ref()
+                .ok()
+                .and_then(|json| api_error_from_json(json, url))
+            {
+                return Err(error);
             }
 
             return Err(LastFmError::Http {
@@ -127,35 +201,22 @@ impl HttpClient for ReqwestClient {
             });
         }
 
-        match serde_json::from_str::<serde_json::Value>(&body_text) {
+        match parsed {
             Ok(json) => {
-                // Check if the JSON contains an error field (Last.fm returns errors with HTTP 200)
-                if json.get("error").is_some()
-                    && let Ok(error) = serde_json::from_value::<LastFmErrorResponse>(json.clone())
-                {
-                    let method = extract_method_from_url(url);
-                    let retryable = is_api_error_retryable(error.error);
-
-                    // Special handling for rate limit error code 29
-                    if error.error == 29 {
-                        return Err(LastFmError::RateLimited {
-                            retry_after: Some(Duration::from_mins(1)),
-                        });
-                    }
-
-                    return Err(LastFmError::Api {
-                        method,
-                        message: error.message,
-                        error_code: error.error,
-                        retryable,
-                    });
+                // Last.fm can also return an error payload with HTTP 200
+                if let Some(error) = api_error_from_json(&json, url) {
+                    return Err(error);
                 }
 
                 Ok(json)
             }
             Err(err) => {
-                #[cfg(debug_assertions)]
-                eprintln!("JSON parse failed for URL: {url}\nError: {err}\nBody:\n{body_text}");
+                tracing::debug!(
+                    url = %redact_url(url),
+                    error = %err,
+                    body = %body_text,
+                    "Last.fm response is not valid JSON"
+                );
                 Err(err.into())
             }
         }
@@ -208,25 +269,9 @@ impl HttpClient for MockClient {
                 LastFmError::Config(format!("No mock response for method: {method}"))
             })?;
 
-        // Check if the JSON contains an error field (Last.fm returns errors with HTTP 200)
-        if json.get("error").is_some()
-            && let Ok(error) = serde_json::from_value::<LastFmErrorResponse>(json.clone())
-        {
-            let retryable = is_api_error_retryable(error.error);
-
-            // Special handling for rate limit error code 29
-            if error.error == 29 {
-                return Err(LastFmError::RateLimited {
-                    retry_after: Some(Duration::from_mins(1)),
-                });
-            }
-
-            return Err(LastFmError::Api {
-                method,
-                message: error.message,
-                error_code: error.error,
-                retryable,
-            });
+        // Last.fm returns errors with HTTP 200, so the mock does the same check
+        if let Some(error) = api_error_from_json(&json, url) {
+            return Err(error);
         }
 
         Ok(json)
@@ -285,5 +330,62 @@ mod tests {
         let result = mock.get("not a valid url").await;
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_redact_url_hides_api_key() {
+        let redacted = redact_url(
+            "https://ws.audioscrobbler.com/2.0/?method=user.getinfo&api_key=secret123&user=rj",
+        );
+
+        assert!(!redacted.contains("secret123"));
+        assert!(redacted.contains("api_key=REDACTED"));
+        assert!(redacted.contains("method=user.getinfo"));
+        assert!(redacted.contains("user=rj"));
+    }
+
+    #[test]
+    fn test_redact_url_without_query() {
+        assert_eq!(
+            redact_url("https://ws.audioscrobbler.com/2.0/"),
+            "https://ws.audioscrobbler.com/2.0/"
+        );
+    }
+
+    #[test]
+    fn test_redact_url_invalid() {
+        assert_eq!(redact_url("not a url api_key=secret"), "<invalid url>");
+    }
+
+    #[test]
+    fn test_api_error_from_json() {
+        let url = "https://example.com/?method=user.getinfo";
+
+        assert!(api_error_from_json(&json!({ "user": {} }), url).is_none());
+
+        let error = api_error_from_json(&json!({ "error": 8, "message": "Failed" }), url).unwrap();
+        assert!(matches!(
+            error,
+            LastFmError::Api { ref method, error_code: 8, retryable: true, .. } if method == "user.getinfo"
+        ));
+
+        let error =
+            api_error_from_json(&json!({ "error": 29, "message": "Slow down" }), url).unwrap();
+        assert!(matches!(
+            error,
+            LastFmError::RateLimited { retry_after: Some(delay) } if delay == RATE_LIMIT_DEFAULT_DELAY
+        ));
+    }
+
+    #[test]
+    fn test_reqwest_client_from_config() {
+        let config = crate::ConfigBuilder::new()
+            .api_key("test_key")
+            .timeout(Duration::from_secs(5))
+            .user_agent("my-app/1.0")
+            .build()
+            .unwrap();
+
+        assert!(ReqwestClient::from_config(&config).is_ok());
     }
 }
