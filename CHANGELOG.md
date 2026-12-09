@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-09
+
 ### Changed (breaking)
 
 - `reqwest` 0.12 -> 0.13. The public API contains 2 `reqwest` types: `LastFmError::Network(reqwest::Error)` and `ReqwestClient::with_client(reqwest::Client)`. If your code uses these types, also update your `reqwest` dependency to 0.13.

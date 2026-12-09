@@ -149,7 +149,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-lastfm-client = "5.2"
+lastfm-client = "6.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -173,10 +173,10 @@ This crate is async and needs a `tokio` runtime. It enables only the `time` and 
 ```toml
 [dependencies]
 # All optional features
-lastfm-client = { version = "5.2", features = ["full"] }
+lastfm-client = { version = "6.0", features = ["full"] }
 
 # Individual features
-lastfm-client = { version = "5.2", features = ["sqlite", "progress"] }
+lastfm-client = { version = "6.0", features = ["sqlite", "progress"] }
 ```
 
 ## Features
@@ -395,7 +395,7 @@ println!("{new_count} new scrobbles inserted");
 Enable the `sqlite` feature in `Cargo.toml`:
 
 ```toml
-lastfm-client = { version = "5.2", features = ["sqlite"] }
+lastfm-client = { version = "6.0", features = ["sqlite"] }
 ```
 
 All five resource types support `fetch_and_save_sqlite(prefix)`. Recent tracks and loved tracks additionally support `fetch_and_update_sqlite(db_path)` for incremental updates. Extended recent tracks have their own pair of methods: `fetch_extended_and_save_sqlite(prefix)` and `fetch_extended_and_update_sqlite(db_path)`. The databases can be queried with any SQLite tool:
@@ -421,7 +421,7 @@ Schema overview:
 **Built-in progress bar** (requires the `progress` feature):
 
 ```toml
-lastfm-client = { version = "5.2", features = ["progress"] }
+lastfm-client = { version = "6.0", features = ["progress"] }
 ```
 
 ```rust
