@@ -45,14 +45,14 @@ pub const API_MAX_LIMIT: u32 = 1000;
 
 /// Multiplier for chunking large requests
 #[deprecated(
-    since = "5.1.1",
+    since = "5.2.0",
     note = "no longer used: paginated fetches now use `Config::max_concurrent_requests`"
 )]
 pub const CHUNK_MULTIPLIER: u32 = 5;
 
 /// Size of each chunk for pagination
 #[deprecated(
-    since = "5.1.1",
+    since = "5.2.0",
     note = "no longer used: paginated fetches now use `Config::max_concurrent_requests`"
 )]
 #[allow(deprecated)]
