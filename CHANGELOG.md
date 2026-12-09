@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-12-09
+
 ### Fixed
 
 - Clippy lints from Rust 1.100 (`map_unwrap_or` on `.map(..).unwrap_or_default()`): the code now uses `map_or_else(String::new, ..)`, which also builds with older Rust versions.
