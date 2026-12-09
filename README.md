@@ -150,14 +150,17 @@ Add this to your `Cargo.toml`:
 ```toml
 [dependencies]
 lastfm-client = "5.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
+
+This crate is async and needs a `tokio` runtime. It enables only the `time` and `sync` features of `tokio`. Your crate must enable the runtime features that it uses, for example `macros` for `#[tokio::main]`.
 
 ### Optional Features
 
 | Feature | Description |
 |---------|-------------|
-| `default-tls` | Use the default TLS backend for `reqwest` *(enabled by default)* |
-| `native-tls` | Enable the `native-tls` TLS backend for `reqwest` |
+| `default-tls` | Use the default TLS backend of `reqwest`: `rustls` with `aws-lc-rs` *(enabled by default)* |
+| `native-tls` | Use the TLS library of the operating system, through the `native-tls` backend of `reqwest` |
 | `rustls-tls` | Enable the `rustls` TLS backend for `reqwest` |
 | `sqlite`   | SQLite export via `rusqlite` (bundled SQLite, no system dependency required) |
 | `progress` | Built-in terminal progress bar via `indicatif` — adds `.with_progress()` to all builders |

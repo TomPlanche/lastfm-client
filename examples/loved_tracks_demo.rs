@@ -6,7 +6,7 @@ use lastfm_client::prelude::*;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load environment variables
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
 
     // Create client
     let client = LastFmClient::new()?;

@@ -9,7 +9,7 @@ use lastfm_client::{LastFmClient, LimitBuilder};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load environment variables from .env file if present
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
 
     // Validate all required environment variables upfront
     println!("Validating required environment variables...");
