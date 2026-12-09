@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Clippy lints from Rust 1.100 (`map_unwrap_or` on `.map(..).unwrap_or_default()`): the code now uses `map_or_else(String::new, ..)`, which also builds with older Rust versions.
 - `dotenv` is now a dev-dependency: only the examples use it.
+- The client now applies `Config::timeout` and `Config::user_agent` to its HTTP requests. Before, it ignored both settings and requests had no timeout.
+- The client now uses the system proxy and the `HTTP_PROXY` / `HTTPS_PROXY` variables. Before, `ReqwestClient` disabled all proxies.
+- Paginated fetches now use `Config::max_concurrent_requests` as the number of pages to request at the same time. Before, the crate ignored this setting and used a fixed value of 5.
+- Paginated fetches no longer return duplicate items. The last page used a smaller `limit`, and Last.fm computes the page offset from `limit`, so this page returned items of the previous page again. Every page now uses `limit=1000` and the crate cuts the last page.
+- Paginated fetches no longer stop early when the limit is a multiple of 5000. For example, a fetch of 10000 items returned only 6000 items.
+- Debug builds no longer print the request URL, with the API key in it, to stderr. The client now logs with `tracing` at the `debug` level and replaces the API key with `REDACTED`.
+- `ConfigBuilder::build` now returns `LastFmError::Config` if the user agent is not a valid HTTP header value, or if `max_concurrent_requests` is 0.
+
+### Added
+
+- `ReqwestClient::from_config`, to make a client that applies the timeout and the user agent of a `Config`.
+
+### Deprecated
+
+- `api::constants::CHUNK_MULTIPLIER` and `api::constants::CHUNK_SIZE`: the crate no longer uses them.
 
 ## [5.1.0] - 2026-11-12
 

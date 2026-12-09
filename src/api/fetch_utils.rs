@@ -1,6 +1,6 @@
-use crate::client::HttpClient;
+use crate::client::{HttpClient, redact_url};
 use crate::config::Config;
-use crate::error::Result;
+use crate::error::{LastFmError, Result};
 use crate::types::TrackLimit;
 use crate::url_builder::{QueryParams, Url};
 
@@ -16,11 +16,11 @@ pub(crate) fn user_params(method: &str, username: &str, api_key: &str) -> QueryP
     params
 }
 
-use futures::future::join_all;
+use futures::{StreamExt, stream};
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 
-use super::constants::{API_MAX_LIMIT, BASE_URL, CHUNK_MULTIPLIER, CHUNK_SIZE};
+use super::constants::{API_MAX_LIMIT, BASE_URL};
 
 /// Callback invoked with `(fetched, total)` after each batch of tracks is received.
 pub type ProgressCallback = Arc<dyn Fn(u32, u32) + Send + Sync>;
@@ -156,61 +156,39 @@ where
         return Ok(items);
     }
 
-    // Handle pagination with chunking
-    let chunk_nb = final_limit.div_ceil(CHUNK_SIZE);
-    let mut all_tracks = Vec::new();
+    // Fetch every page, at most `max_concurrent_requests` pages at the same
+    // time. Every request uses `limit=API_MAX_LIMIT`: Last.fm computes the
+    // offset of a page as `(page - 1) * limit`, so a smaller `limit` on the
+    // last page would return items of the previous page again. The last page
+    // is cut to the requested limit instead.
+    let page_count = final_limit.div_ceil(API_MAX_LIMIT);
+    let mut pages = stream::iter(1..=page_count)
+        .map(|page| {
+            let mut page_params = base_params.clone();
+            page_params.insert("limit".to_string(), API_MAX_LIMIT.to_string());
+            page_params.insert("page".to_string(), page.to_string());
 
-    // Process chunks sequentially
-    for chunk_index in 0..chunk_nb {
-        let chunk_params = base_params.clone();
+            let page_limit = (final_limit - (page - 1) * API_MAX_LIMIT).min(API_MAX_LIMIT);
+            let http = http.clone();
+            async move {
+                let response: R = fetch_json(&http, &page_params).await?;
+                Ok::<Vec<T>, LastFmError>(take_counted::<R>(response.items(), page_limit))
+            }
+        })
+        // `buffered` keeps the pages in order
+        .buffered(config.max_concurrent_requests());
 
-        // Calculate how many API calls we need for this chunk
-        let chunk_api_calls = if chunk_index == chunk_nb - 1 {
-            // Last chunk
-            (final_limit % CHUNK_SIZE).div_ceil(API_MAX_LIMIT).max(1)
-        } else {
-            CHUNK_MULTIPLIER
-        };
-
-        // Create futures for concurrent API calls within this chunk
-        let api_call_futures: Vec<_> = (0..chunk_api_calls)
-            .map(|call_index| {
-                let mut call_params = chunk_params.clone();
-                let call_limit =
-                    (final_limit - chunk_index * CHUNK_SIZE - call_index * API_MAX_LIMIT)
-                        .min(API_MAX_LIMIT);
-
-                let page = chunk_index * CHUNK_MULTIPLIER + call_index + 1;
-
-                call_params.insert("limit".to_string(), call_limit.to_string());
-                call_params.insert("page".to_string(), page.to_string());
-
-                let http = http.clone();
-                async move {
-                    let response: R = fetch_json(&http, &call_params).await?;
-                    Ok::<Vec<T>, crate::error::LastFmError>(take_counted::<R>(
-                        response.items(),
-                        call_limit,
-                    ))
-                }
-            })
-            .collect();
-
-        // Process all API calls in this chunk concurrently
-        let chunk_results = join_all(api_call_futures).await;
-
-        // Collect results from this chunk
-        for result in chunk_results {
-            all_tracks.extend(result?);
-        }
+    let mut all_items = Vec::new();
+    while let Some(items) = pages.next().await {
+        all_items.extend(items?);
 
         if let Some(cb) = on_progress {
             #[allow(clippy::cast_possible_truncation)]
-            cb(all_tracks.len() as u32, final_limit);
+            cb(all_items.len() as u32, final_limit);
         }
     }
 
-    Ok(all_tracks)
+    Ok(all_items)
 }
 
 async fn fetch_json<T: DeserializeOwned>(
@@ -223,9 +201,143 @@ async fn fetch_json<T: DeserializeOwned>(
     match serde_json::from_value::<T>(response) {
         Ok(parsed) => Ok(parsed),
         Err(err) => {
-            #[cfg(debug_assertions)]
-            eprintln!("Deserialization failed: {err}\nURL: {url}");
+            tracing::debug!(
+                url = %redact_url(&url),
+                error = %err,
+                "failed to deserialize the Last.fm response"
+            );
             Err(err.into())
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::config::ConfigBuilder;
+    use async_trait::async_trait;
+    use parking_lot::Mutex;
+    use serde::Deserialize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Deserialize)]
+    struct NumberPage {
+        total: u32,
+        items: Vec<u32>,
+    }
+
+    impl ResourceContainer for NumberPage {
+        type ItemType = u32;
+
+        fn total(&self) -> u32 {
+            self.total
+        }
+
+        fn items(self) -> Vec<u32> {
+            self.items
+        }
+    }
+
+    /// Fake server that pages the numbers `0..total` the way Last.fm does:
+    /// page `p` with limit `l` holds the items `(p - 1) * l .. p * l`.
+    #[derive(Debug)]
+    struct PagedServer {
+        total: u32,
+        in_flight: AtomicUsize,
+        max_in_flight: AtomicUsize,
+        requests: Mutex<Vec<(u32, u32)>>,
+    }
+
+    impl PagedServer {
+        fn new(total: u32) -> Self {
+            Self {
+                total,
+                in_flight: AtomicUsize::new(0),
+                max_in_flight: AtomicUsize::new(0),
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl HttpClient for PagedServer {
+        async fn get(&self, url: &str) -> Result<serde_json::Value> {
+            let url = url::Url::parse(url)?;
+            let param = |name: &str| -> u32 {
+                url.query_pairs()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value.parse().unwrap())
+                    .unwrap()
+            };
+            let (page, limit) = (param("page"), param("limit"));
+            self.requests.lock().push((page, limit));
+
+            let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+
+            let start = ((page - 1) * limit).min(self.total);
+            let end = (page * limit).min(self.total);
+            Ok(
+                serde_json::json!({ "total": self.total, "items": (start..end).collect::<Vec<_>>() }),
+            )
+        }
+    }
+
+    async fn fetch_numbers(
+        server: &Arc<PagedServer>,
+        limit: TrackLimit,
+        concurrency: usize,
+    ) -> Vec<u32> {
+        let config = ConfigBuilder::new()
+            .api_key("test_key")
+            .max_concurrent_requests(concurrency)
+            .build()
+            .unwrap();
+
+        fetch::<u32, NumberPage>(
+            server.clone(),
+            Arc::new(config),
+            "testuser".to_string(),
+            "user.test",
+            limit,
+            QueryParams::new(),
+            None,
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_fetch_all_pages_without_gaps_or_duplicates() {
+        for total in [2_500, 5_000, 10_000] {
+            let server = Arc::new(PagedServer::new(total));
+            let items = fetch_numbers(&server, TrackLimit::Unlimited, 5).await;
+
+            assert_eq!(items, (0..total).collect::<Vec<_>>(), "total = {total}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_fetch_limited_cuts_the_last_page() {
+        let server = Arc::new(PagedServer::new(2_500));
+        let items = fetch_numbers(&server, TrackLimit::Limited(1_500), 5).await;
+
+        assert_eq!(items, (0..1_500).collect::<Vec<_>>());
+
+        // Every page request (the first one only reads `total`) uses the full limit
+        let requests = server.requests.lock().clone();
+        assert_eq!(requests[1..], [(1, API_MAX_LIMIT), (2, API_MAX_LIMIT)]);
+    }
+
+    #[tokio::test]
+    async fn test_fetch_respects_max_concurrent_requests() {
+        let server = Arc::new(PagedServer::new(8_000));
+        let items = fetch_numbers(&server, TrackLimit::Unlimited, 2).await;
+
+        assert_eq!(items.len(), 8_000);
+        assert_eq!(server.max_in_flight.load(Ordering::SeqCst), 2);
     }
 }
