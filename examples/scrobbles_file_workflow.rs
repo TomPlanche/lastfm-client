@@ -209,7 +209,7 @@ async fn demo_loved(client: &LastFmClient, user: &str) -> DynResult {
 
 #[tokio::main]
 async fn main() -> DynResult {
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
     let client = LastFmClient::new()?;
     let user = username();
 

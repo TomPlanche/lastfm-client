@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-09
+
+### Changed (breaking)
+
+- `reqwest` 0.12 -> 0.13. The public API contains 2 `reqwest` types: `LastFmError::Network(reqwest::Error)` and `ReqwestClient::with_client(reqwest::Client)`. If your code uses these types, also update your `reqwest` dependency to 0.13.
+- The `default-tls` feature now uses `rustls` with `aws-lc-rs`, because `reqwest` 0.13 changed its default TLS backend. Before, `default-tls` used the TLS library of the operating system. To keep the TLS library of the operating system, disable the default features and enable `native-tls`.
+- The `rustls-tls` feature now enables the `rustls` feature of `reqwest`, because `reqwest` 0.13 removed its `rustls-tls` feature. The name of the `rustls-tls` feature of this crate does not change.
+- `rusqlite` 0.31 -> 0.43 (`sqlite` feature). The traits `SqliteExportable` and `SqliteLoadable` use `rusqlite::Statement`, `rusqlite::Row` and `rusqlite::Result`. If you implement these traits, also update your `rusqlite` dependency to 0.43.
+- `tokio` now enables only its `time` and `sync` features. Before, this crate enabled the `full` feature, and your crate got these features too. If your code uses `#[tokio::main]` or the `tokio` runtime, enable the necessary features in your own `tokio` dependency, for example `features = ["macros", "rt-multi-thread"]`.
+
+### Changed
+
+- `thiserror` 1 -> 2, `indicatif` 0.17 -> 0.18 (`progress` feature) and `parking_lot` 0.12 -> 0.13. These crates do not appear in the public API.
+- `reqwest` no longer enables its `json` feature. This crate parses the JSON responses with `serde_json`.
+- The examples now use `dotenvy` instead of `dotenv`, which has no maintenance.
+- `Cargo.lock` contains the latest compatible versions of all the dependencies.
+
 ## [5.2.0] - 2026-12-09
 
 ### Fixed

@@ -21,7 +21,7 @@ fn username() -> String {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
     let client = LastFmClient::new()?;
     let user = username();
 

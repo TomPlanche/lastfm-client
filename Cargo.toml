@@ -1,6 +1,6 @@
 [package]
 name = "lastfm-client"
-version = "5.2.0"
+version = "6.0.0"
 edition = "2024"
 description = "A modern, async Rust library for fetching and analyzing Last.fm user data"
 license = "MIT"
@@ -17,28 +17,29 @@ full     = ["sqlite", "progress"]
 
 default-tls = ["reqwest/default-tls"]
 native-tls  = ["reqwest/native-tls"]
-rustls-tls  = ["reqwest/rustls-tls"]
+rustls-tls  = ["reqwest/rustls"]
 
 [dependencies]
-async-trait = "0.1"
+async-trait = "0.1.92"
 chrono = "0.4.45"
 csv = "1.4.0"
-futures = "0.3.32"
-parking_lot = "0.12"
-reqwest = { version = "0.12.28", default-features = false, features = ["json", "charset", "http2", "system-proxy"] }
-indicatif = { version = "0.17", optional = true }
-rusqlite  = { version = "0.31", features = ["bundled"], optional = true }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.150"
-thiserror = "1.0"
-tokio = { version = "1.52.3", features = ["full"] }
+futures = "0.3.34"
+parking_lot = "0.13"
+reqwest = { version = "0.13.5", default-features = false, features = ["charset", "http2", "system-proxy"] }
+indicatif = { version = "0.18", optional = true }
+rusqlite  = { version = "0.43", features = ["bundled"], optional = true }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0"
+# The library only needs timers (retry delays) and a semaphore (rate limiter).
+tokio = { version = "1.54.1", features = ["time", "sync"] }
 tracing = "0.1"
-url = { version = "2.5.8", features = ["serde"] }
+url = { version = "2.5.9", features = ["serde"] }
 
 [dev-dependencies]
 # Used by the examples only.
-dotenv = "0.15.0"
-tokio ={ version = "1.52.3", features = ["full", "test-util", "rt-multi-thread"] }
+dotenvy = "0.15.7"
+tokio = { version = "1.54.1", features = ["full", "test-util"] }
 
 [[example]]
 name = "scrobbles_sqlite"

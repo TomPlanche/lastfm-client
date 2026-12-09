@@ -10,7 +10,7 @@ use std::time::Duration;
 #[allow(clippy::too_many_lines)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load environment variables from .env file if present
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
 
     println!("=== Advanced Features Demo ===\n");
 
