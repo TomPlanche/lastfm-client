@@ -9,8 +9,10 @@ use crate::error::{LastFmError, LastFmErrorResponse, Result};
 /// Last.fm error code for "Rate limit exceeded"
 const RATE_LIMIT_ERROR_CODE: u32 = 29;
 
-/// Delay before a retry when Last.fm returns error code 29 without a `Retry-After` header
-const RATE_LIMIT_DEFAULT_DELAY: Duration = Duration::from_mins(1);
+/// Default delay before a retry when Last.fm returns error code 29
+///
+/// [`crate::ConfigBuilder::api_rate_limit_delay`] changes this delay.
+pub(crate) const RATE_LIMIT_DEFAULT_DELAY: Duration = Duration::from_mins(1);
 
 /// Query parameters whose values must never appear in logs
 const SECRET_PARAMS: &[&str] = &["api_key"];
@@ -73,18 +75,45 @@ pub(crate) fn redact_url(url: &str) -> String {
     parsed.into()
 }
 
+/// Parse the value of a `Retry-After` header
+///
+/// The value is a number of seconds (`120`) or an HTTP date
+/// (`Wed, 21 Oct 2015 07:28:00 GMT`). For a date, the delay is the time from
+/// `now` to this date, or zero if the date is in the past.
+/// Returns `None` if the value has neither format.
+fn parse_retry_after(value: &str, now: chrono::DateTime<chrono::Utc>) -> Option<Duration> {
+    let value = value.trim();
+
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+
+    let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    Some(
+        date.with_timezone(&chrono::Utc)
+            .signed_duration_since(now)
+            .to_std()
+            .unwrap_or(Duration::ZERO),
+    )
+}
+
 /// Convert a Last.fm error payload (`{"error": <code>, "message": "..."}`)
 /// into a [`LastFmError`].
 ///
 /// Returns `None` if `json` is not an error payload. Error code 29 becomes
-/// [`LastFmError::RateLimited`]; every other code becomes [`LastFmError::Api`].
-fn api_error_from_json(json: &serde_json::Value, url: &str) -> Option<LastFmError> {
+/// [`LastFmError::RateLimited`] with `rate_limit_delay` as its delay. Every
+/// other code becomes [`LastFmError::Api`].
+fn api_error_from_json(
+    json: &serde_json::Value,
+    url: &str,
+    rate_limit_delay: Duration,
+) -> Option<LastFmError> {
     json.get("error")?;
     let error = LastFmErrorResponse::deserialize(json).ok()?;
 
     if error.error == RATE_LIMIT_ERROR_CODE {
         return Some(LastFmError::RateLimited {
-            retry_after: Some(RATE_LIMIT_DEFAULT_DELAY),
+            retry_after: Some(rate_limit_delay),
         });
     }
 
@@ -109,6 +138,7 @@ pub trait HttpClient: Send + Sync + std::fmt::Debug {
 #[derive(Debug)]
 pub struct ReqwestClient {
     client: reqwest::Client,
+    rate_limit_delay: Duration,
 }
 
 impl ReqwestClient {
@@ -126,10 +156,12 @@ impl ReqwestClient {
             client: reqwest::Client::builder()
                 .build()
                 .expect("failed to build reqwest client"),
+            rate_limit_delay: RATE_LIMIT_DEFAULT_DELAY,
         }
     }
 
-    /// Create a client that applies the timeout and the user agent of `config`
+    /// Create a client that applies the timeout, the user agent and the API
+    /// rate limit delay of `config`
     ///
     /// # Errors
     /// Returns [`LastFmError::Network`] if the underlying HTTP client cannot be
@@ -140,13 +172,19 @@ impl ReqwestClient {
             .user_agent(config.user_agent())
             .build()?;
 
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            rate_limit_delay: config.api_rate_limit_delay(),
+        })
     }
 
     /// Create a new client with an existing reqwest client
     #[must_use]
     pub const fn with_client(client: reqwest::Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            rate_limit_delay: RATE_LIMIT_DEFAULT_DELAY,
+        }
     }
 }
 
@@ -164,13 +202,12 @@ impl HttpClient for ReqwestClient {
 
         // Check for rate limiting via HTTP 429
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            // Try to extract Retry-After header
+            // The Retry-After header can hold seconds or an HTTP date
             let retry_after = response
                 .headers()
-                .get("retry-after")
+                .get(reqwest::header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-                .map(Duration::from_secs);
+                .and_then(|v| parse_retry_after(v, chrono::Utc::now()));
 
             return Err(LastFmError::RateLimited { retry_after });
         }
@@ -190,7 +227,7 @@ impl HttpClient for ReqwestClient {
             if let Some(error) = parsed
                 .as_ref()
                 .ok()
-                .and_then(|json| api_error_from_json(json, url))
+                .and_then(|json| api_error_from_json(json, url, self.rate_limit_delay))
             {
                 return Err(error);
             }
@@ -204,7 +241,7 @@ impl HttpClient for ReqwestClient {
         match parsed {
             Ok(json) => {
                 // Last.fm can also return an error payload with HTTP 200
-                if let Some(error) = api_error_from_json(&json, url) {
+                if let Some(error) = api_error_from_json(&json, url, self.rate_limit_delay) {
                     return Err(error);
                 }
 
@@ -270,7 +307,7 @@ impl HttpClient for MockClient {
             })?;
 
         // Last.fm returns errors with HTTP 200, so the mock does the same check
-        if let Some(error) = api_error_from_json(&json, url) {
+        if let Some(error) = api_error_from_json(&json, url, RATE_LIMIT_DEFAULT_DELAY) {
             return Err(error);
         }
 
@@ -361,20 +398,55 @@ mod tests {
     fn test_api_error_from_json() {
         let url = "https://example.com/?method=user.getinfo";
 
-        assert!(api_error_from_json(&json!({ "user": {} }), url).is_none());
+        assert!(
+            api_error_from_json(&json!({ "user": {} }), url, RATE_LIMIT_DEFAULT_DELAY).is_none()
+        );
 
-        let error = api_error_from_json(&json!({ "error": 8, "message": "Failed" }), url).unwrap();
+        let error = api_error_from_json(
+            &json!({ "error": 8, "message": "Failed" }),
+            url,
+            RATE_LIMIT_DEFAULT_DELAY,
+        )
+        .unwrap();
         assert!(matches!(
             error,
             LastFmError::Api { ref method, error_code: 8, retryable: true, .. } if method == "user.getinfo"
         ));
 
-        let error =
-            api_error_from_json(&json!({ "error": 29, "message": "Slow down" }), url).unwrap();
+        let error = api_error_from_json(
+            &json!({ "error": 29, "message": "Slow down" }),
+            url,
+            Duration::from_secs(7),
+        )
+        .unwrap();
         assert!(matches!(
             error,
-            LastFmError::RateLimited { retry_after: Some(delay) } if delay == RATE_LIMIT_DEFAULT_DELAY
+            LastFmError::RateLimited { retry_after: Some(delay) } if delay == Duration::from_secs(7)
         ));
+    }
+
+    #[test]
+    fn test_parse_retry_after() {
+        let now = chrono::DateTime::parse_from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+
+        assert_eq!(
+            parse_retry_after("120", now),
+            Some(Duration::from_secs(120))
+        );
+        assert_eq!(parse_retry_after(" 5 ", now), Some(Duration::from_secs(5)));
+        assert_eq!(
+            parse_retry_after("Wed, 21 Oct 2015 07:30:30 GMT", now),
+            Some(Duration::from_secs(150))
+        );
+        // A date in the past means "retry now"
+        assert_eq!(
+            parse_retry_after("Wed, 21 Oct 2015 07:00:00 GMT", now),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(parse_retry_after("soon", now), None);
+        assert_eq!(parse_retry_after("-5", now), None);
     }
 
     #[test]

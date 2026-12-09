@@ -31,6 +31,10 @@ use std::sync::Arc;
 ///
 /// // Use client.recent_tracks() to fetch data
 /// ```
+///
+/// Cloning a `LastFmClient` is cheap: the clones share the configuration, the
+/// HTTP connection pool, the retry policy and the rate limiter.
+#[derive(Clone)]
 pub struct LastFmClient {
     config: Arc<Config>,
     http: Arc<dyn HttpClient>,
@@ -435,6 +439,17 @@ impl ConfigBuilder {
 mod tests {
     use super::*;
     use crate::client::MockClient;
+
+    #[test]
+    fn test_client_clone_shares_state() {
+        let config = ConfigBuilder::new().api_key("test_key").build().unwrap();
+        let client = LastFmClient::with_http(config, Arc::new(MockClient::new()));
+
+        let clone = client.clone();
+
+        assert!(Arc::ptr_eq(&client.config, &clone.config));
+        assert!(Arc::ptr_eq(&client.http, &clone.http));
+    }
 
     #[test]
     fn test_client_from_config() {

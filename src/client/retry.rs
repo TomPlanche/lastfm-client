@@ -3,13 +3,31 @@ use crate::error::Result;
 use async_trait::async_trait;
 use std::time::Duration;
 
+/// Return a pseudo-random number in `[0, 1)`.
+///
+/// Each `RandomState` has new random keys, so each call gives a different
+/// value. This is enough for retry jitter and needs no extra dependency.
+fn random_fraction() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u8(0);
+    // Keep the 53 high bits: an `f64` represents them exactly.
+    #[allow(clippy::cast_precision_loss)]
+    let fraction = (hasher.finish() >> 11) as f64 / (1_u64 << 53) as f64;
+    fraction
+}
+
 /// Retry policy configuration
+///
+/// By default, every policy adds jitter to its delays: see [`RetryPolicy::delay`].
 #[derive(Debug, Clone)]
 pub struct RetryPolicy {
     max_attempts: u32,
     base_delay: Duration,
     max_delay: Duration,
     exponential: bool,
+    jitter: bool,
 }
 
 impl RetryPolicy {
@@ -30,6 +48,7 @@ impl RetryPolicy {
             base_delay: Duration::from_millis(100),
             max_delay: Duration::from_secs(30),
             exponential: true,
+            jitter: true,
         }
     }
 
@@ -50,6 +69,7 @@ impl RetryPolicy {
             base_delay: Duration::from_secs(1),
             max_delay: Duration::from_secs(10),
             exponential: false,
+            jitter: true,
         }
     }
 
@@ -66,10 +86,36 @@ impl RetryPolicy {
             base_delay,
             max_delay,
             exponential,
+            jitter: true,
         }
     }
 
-    /// Calculate backoff delay for a given attempt
+    /// Enable or disable the jitter of the delays
+    ///
+    /// Jitter is enabled by default. Without jitter, clients that fail at the
+    /// same time also retry at the same time, and they can overload the API again.
+    ///
+    /// # Example
+    /// ```
+    /// use lastfm_client::client::RetryPolicy;
+    ///
+    /// let policy = RetryPolicy::exponential(3).with_jitter(false);
+    /// ```
+    #[must_use]
+    pub const fn with_jitter(mut self, jitter: bool) -> Self {
+        self.jitter = jitter;
+        self
+    }
+
+    /// Whether this policy adds jitter to its delays
+    #[must_use]
+    pub const fn jitter(&self) -> bool {
+        self.jitter
+    }
+
+    /// Calculate the backoff delay for a given attempt, without jitter
+    ///
+    /// This is the maximum delay that [`RetryPolicy::delay`] can return.
     #[must_use]
     pub fn backoff(&self, attempt: u32) -> Duration {
         if self.exponential {
@@ -78,6 +124,22 @@ impl RetryPolicy {
         } else {
             (self.base_delay * attempt).min(self.max_delay)
         }
+    }
+
+    /// Calculate the delay to wait before a given attempt
+    ///
+    /// With jitter (the default), the delay is a random value between half
+    /// of [`RetryPolicy::backoff`] and the full backoff. Without jitter, the
+    /// delay is equal to the backoff.
+    #[must_use]
+    pub fn delay(&self, attempt: u32) -> Duration {
+        let backoff = self.backoff(attempt);
+        if !self.jitter {
+            return backoff;
+        }
+
+        let half = backoff / 2;
+        half + half.mul_f64(random_fraction())
     }
 
     /// Get maximum number of attempts
@@ -138,7 +200,7 @@ impl<C: HttpClient + Send + Sync> HttpClient for RetryClient<C> {
 
                     let delay = e
                         .retry_after()
-                        .unwrap_or_else(|| self.policy.backoff(attempts));
+                        .unwrap_or_else(|| self.policy.delay(attempts));
 
                     tracing::debug!(
                         attempt = attempts,
@@ -204,6 +266,111 @@ mod tests {
             .get("http://example.com?method=test.method")
             .await;
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_random_fraction_range() {
+        for _ in 0..1_000 {
+            let fraction = random_fraction();
+            assert!((0.0..1.0).contains(&fraction), "{fraction}");
+        }
+    }
+
+    #[test]
+    fn test_delay_with_jitter() {
+        let policy = RetryPolicy::exponential(3);
+        assert!(policy.jitter());
+
+        let backoff = policy.backoff(3);
+        let delays: Vec<Duration> = (0..100).map(|_| policy.delay(3)).collect();
+
+        for delay in &delays {
+            assert!(*delay >= backoff / 2 && *delay <= backoff, "{delay:?}");
+        }
+        // 100 random delays must not all be equal
+        assert!(delays.iter().any(|delay| *delay != delays[0]));
+    }
+
+    #[test]
+    fn test_delay_without_jitter() {
+        let policy = RetryPolicy::exponential(3).with_jitter(false);
+        assert!(!policy.jitter());
+
+        for attempt in 0..5 {
+            assert_eq!(policy.delay(attempt), policy.backoff(attempt));
+        }
+    }
+
+    /// Fails with the given errors, then returns `{"ok": true}`.
+    #[derive(Debug)]
+    struct FlakyClient {
+        failures: parking_lot::Mutex<Vec<crate::error::LastFmError>>,
+        calls: std::sync::atomic::AtomicU32,
+    }
+
+    #[async_trait]
+    impl HttpClient for FlakyClient {
+        async fn get(&self, _url: &str) -> Result<serde_json::Value> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let failure = self.failures.lock().pop();
+            failure.map_or_else(|| Ok(serde_json::json!({ "ok": true })), Err)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_retry_client_retries_server_errors() {
+        use crate::error::LastFmError;
+
+        let flaky = FlakyClient {
+            failures: parking_lot::Mutex::new(vec![
+                LastFmError::Http {
+                    status: 502,
+                    source: None,
+                },
+                LastFmError::Http {
+                    status: 503,
+                    source: None,
+                },
+            ]),
+            calls: std::sync::atomic::AtomicU32::new(0),
+        };
+        let retry_client = RetryClient::new(flaky, RetryPolicy::exponential(3));
+
+        let result = retry_client.get("http://example.com").await;
+
+        assert!(result.is_ok());
+        assert_eq!(
+            retry_client
+                .inner()
+                .calls
+                .load(std::sync::atomic::Ordering::SeqCst),
+            3
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_retry_client_does_not_retry_client_errors() {
+        use crate::error::LastFmError;
+
+        let flaky = FlakyClient {
+            failures: parking_lot::Mutex::new(vec![LastFmError::Http {
+                status: 404,
+                source: None,
+            }]),
+            calls: std::sync::atomic::AtomicU32::new(0),
+        };
+        let retry_client = RetryClient::new(flaky, RetryPolicy::exponential(3));
+
+        let result = retry_client.get("http://example.com").await;
+
+        assert!(matches!(result, Err(LastFmError::Http { status: 404, .. })));
+        assert_eq!(
+            retry_client
+                .inner()
+                .calls
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
     }
 
     #[test]
