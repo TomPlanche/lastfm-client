@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Cargo.toml` now sets `rust-version = "1.95"`. This is the oldest Rust version that the dependencies accept.
+- The CI has 4 new jobs: documentation build with warnings denied, minimum Rust version check, security audit with `cargo audit`, and API compatibility check with `cargo semver-checks` on pull requests.
+
 ## [6.0.0] - 2026-12-09
 
 ### Changed (breaking)

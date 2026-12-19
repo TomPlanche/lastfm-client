@@ -2,6 +2,7 @@
 name = "lastfm-client"
 version = "6.0.0"
 edition = "2024"
+rust-version = "1.95"
 description = "A modern, async Rust library for fetching and analyzing Last.fm user data"
 license = "MIT"
 repository = "https://github.com/TomPlanche/lastfm-client"
