@@ -6,6 +6,9 @@ mod personal_tags;
 mod tags;
 mod track_list;
 mod tracks;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tracks_proptests;
 mod users;
 pub(crate) mod utils;
 mod weekly;

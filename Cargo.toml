@@ -38,8 +38,9 @@ tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
 
 [dev-dependencies]
-# Used by the examples only.
+# `dotenvy` and the full `tokio` are for the examples and the tests. `proptest` is for the tests.
 dotenvy = "0.15.7"
+proptest = "1.12.0"
 tokio = { version = "1.54.1", features = ["full", "test-util"] }
 
 [[example]]
