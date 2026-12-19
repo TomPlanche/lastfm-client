@@ -12,13 +12,15 @@ use crate::types::Timestamped;
 /// Import this trait to set a fetch limit on any request builder.
 ///
 /// # Example
-/// ```rust,ignore
+/// ```no_run
 /// use lastfm_client::{LastFmClient, prelude::*};
-///
+/// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
 /// let tracks = client.top_tracks("username")
 ///     .limit(50)
 ///     .fetch()
 ///     .await?;
+/// # Ok(())
+/// # }
 /// ```
 pub trait LimitBuilder: Sized {
     /// Returns a mutable reference to the builder's `limit` field.
@@ -54,12 +56,14 @@ pub trait LimitBuilder: Sized {
 /// Import this trait to save fetched data directly to a file or `SQLite` database.
 ///
 /// # Example
-/// ```rust,ignore
-/// use lastfm_client::{LastFmClient, FetchAndSave};
-///
+/// ```no_run
+/// use lastfm_client::{LastFmClient, file_handler::FileFormat, prelude::*};
+/// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
 /// let path = client.top_tracks("username")
 ///     .fetch_and_save(FileFormat::Json, "top_tracks")
 ///     .await?;
+/// # Ok(())
+/// # }
 /// ```
 pub trait FetchAndSave: Sized {
     /// The item type produced by this builder.
@@ -264,12 +268,14 @@ pub trait FetchAndUpdate: Sized {
 /// call `.analyze(threshold)` and `.analyze_and_print(threshold)` on any qualifying builder.
 ///
 /// # Example
-/// ```rust,ignore
-/// use lastfm_client::{LastFmClient, Analyze};
-///
+/// ```no_run
+/// use lastfm_client::{LastFmClient, prelude::*};
+/// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
 /// let stats = client.recent_tracks("username")
 ///     .analyze(5)
 ///     .await?;
+/// # Ok(())
+/// # }
 /// ```
 #[allow(async_fn_in_trait)]
 pub trait Analyze: Sized {

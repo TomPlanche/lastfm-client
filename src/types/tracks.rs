@@ -748,9 +748,10 @@ impl TrackList<RecentTrack> {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```no_run
     /// use chrono::{Duration, Utc};
-    ///
+    /// use lastfm_client::{LastFmClient, prelude::*};
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
     /// let now = Utc::now();
     /// let one_week_ago = now - Duration::weeks(1);
     ///
@@ -762,6 +763,8 @@ impl TrackList<RecentTrack> {
     ///
     /// let top = recent.to_set();
     /// println!("{top}"); // prints tracks sorted by play count
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn to_set(&self) -> TrackList<ScoredTrack> {
@@ -815,11 +818,15 @@ impl TrackList<RecentTrack> {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```no_run
+    /// use lastfm_client::{RecentTrack, TrackList};
+    /// # async fn example(recent: TrackList<RecentTrack>) -> Result<(), Box<dyn std::error::Error>> {
     /// let top_artists = recent.top_artists();
     /// for artist in &top_artists {
     ///     println!("{artist}"); // "#1 Radiohead (42 plays)"
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn top_artists(&self) -> TrackList<ScoredArtist> {
@@ -863,11 +870,15 @@ impl TrackList<RecentTrack> {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```no_run
+    /// use lastfm_client::{RecentTrack, TrackList};
+    /// # async fn example(recent: TrackList<RecentTrack>) -> Result<(), Box<dyn std::error::Error>> {
     /// let top_albums = recent.top_albums();
     /// for album in &top_albums {
-    ///     println!("{album}"); // "#1 OK Computer — Radiohead (12 plays)"
+    ///     println!("{album}"); // "#1 OK Computer, Radiohead (12 plays)"
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn top_albums(&self) -> TrackList<ScoredAlbum> {
@@ -915,12 +926,16 @@ impl TrackList<RecentTrack> {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```no_run
+    /// use lastfm_client::{RecentTrack, TrackList};
+    /// # async fn example(recent: TrackList<RecentTrack>) -> Result<(), Box<dyn std::error::Error>> {
     /// let hours = recent.by_hour();
-    /// let peak = hours.iter().enumerate().max_by_key(|(_, &c)| c);
+    /// let peak = hours.iter().enumerate().max_by_key(|&(_, &c)| c);
     /// if let Some((hour, count)) = peak {
     ///     println!("Most active at {hour}:00 UTC ({count} plays)");
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn by_hour(&self) -> [u32; 24] {
@@ -943,13 +958,15 @@ impl TrackList<RecentTrack> {
     ///
     /// # Example
     ///
-    /// ```ignore
-    /// use chrono::NaiveDate;
-    ///
+    /// ```no_run
+    /// use lastfm_client::{RecentTrack, TrackList};
+    /// # async fn example(recent: TrackList<RecentTrack>) -> Result<(), Box<dyn std::error::Error>> {
     /// let by_date = recent.by_date();
     /// for (date, count) in &by_date {
     ///     println!("{date}: {count} plays");
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn by_date(&self) -> BTreeMap<NaiveDate, u32> {
@@ -972,9 +989,13 @@ impl TrackList<RecentTrack> {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```no_run
+    /// use lastfm_client::{RecentTrack, TrackList};
+    /// # async fn example(recent: TrackList<RecentTrack>) -> Result<(), Box<dyn std::error::Error>> {
     /// let streak = recent.streak();
     /// println!("Longest streak: {streak} day(s)");
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub fn streak(&self) -> u32 {

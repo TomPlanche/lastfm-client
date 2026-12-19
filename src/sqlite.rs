@@ -3,15 +3,15 @@
 //! This module is only available when the `sqlite` feature flag is enabled.
 //!
 //! # Example
-//! ```ignore
-//! use lastfm_client::LastFmClient;
-//!
-//! let client = LastFmClient::new("your_api_key")?;
-//! let path = client
-//!     .recent_tracks("username")
+//! ```no_run
+//! use lastfm_client::{LastFmClient, prelude::*};
+//! # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
+//! let path = client.recent_tracks("username")
 //!     .fetch_and_save_sqlite("recent_tracks")
 //!     .await?;
 //! println!("Saved to {path}");
+//! # Ok(())
+//! # }
 //! ```
 
 /// Trait for types that can be exported to a `SQLite` database.
