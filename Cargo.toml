@@ -2,6 +2,7 @@
 name = "lastfm-client"
 version = "6.0.0"
 edition = "2024"
+rust-version = "1.95"
 description = "A modern, async Rust library for fetching and analyzing Last.fm user data"
 license = "MIT"
 repository = "https://github.com/TomPlanche/lastfm-client"
@@ -31,14 +32,15 @@ rusqlite  = { version = "0.43", features = ["bundled"], optional = true }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0"
-# The library only needs timers (retry delays) and a semaphore (rate limiter).
-tokio = { version = "1.54.1", features = ["time", "sync"] }
+# The library only needs timers (retry delays and rate limiter delays).
+tokio = { version = "1.54.1", features = ["time"] }
 tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
 
 [dev-dependencies]
-# Used by the examples only.
+# `dotenvy` and the full `tokio` are for the examples and the tests. `proptest` is for the tests.
 dotenvy = "0.15.7"
+proptest = "1.12.0"
 tokio = { version = "1.54.1", features = ["full", "test-util"] }
 
 [[example]]

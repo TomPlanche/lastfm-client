@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Cargo.toml` now sets `rust-version = "1.95"`. This is the oldest Rust version that the dependencies accept.
+- The CI has 4 new jobs: documentation build with warnings denied, minimum Rust version check, security audit with `cargo audit`, and API compatibility check with `cargo semver-checks` on pull requests.
+
+### Changed
+
+- `tokio` now enables only its `time` feature. This crate no longer uses `tokio::sync`. If your code uses `tokio::sync`, enable the `sync` feature in your own `tokio` dependency.
+- `RateLimiter` now uses one lock and no semaphore. When many requests wait at the same time, the limiter now keeps the limit. Before, the waiting requests could all start together.
+
+### Fixed
+
+- `RateLimiter::acquire` no longer has a panic path. The `# Panics` section is removed.
+- The doctests that had the `ignore` attribute now compile. The documentation of `since`, `between` and the `sqlite` module used calls that do not exist, and these examples are now correct.
+
 ## [6.0.0] - 2026-12-09
 
 ### Changed (breaking)

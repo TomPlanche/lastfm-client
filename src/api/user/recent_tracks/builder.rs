@@ -73,13 +73,16 @@ impl RecentTracksRequestBuilder {
     /// * `timestamp` - Unix timestamp in seconds (not milliseconds) since January 1, 1970 UTC
     ///
     /// # Example
-    /// ```ignore
+    /// ```no_run
+    /// use lastfm_client::{LastFmClient, prelude::*};
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
     /// // Fetch tracks since January 1, 2024 00:00:00 UTC
-    /// let tracks = client.recent_tracks()
-    ///     .builder("username")
+    /// let tracks = client.recent_tracks("username")
     ///     .since(1704067200)
     ///     .fetch()
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub const fn since(mut self, timestamp: i64) -> Self {
@@ -95,13 +98,16 @@ impl RecentTracksRequestBuilder {
     /// * `to` - End Unix timestamp in seconds (not milliseconds) since January 1, 1970 UTC
     ///
     /// # Example
-    /// ```ignore
+    /// ```no_run
+    /// use lastfm_client::{LastFmClient, prelude::*};
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
     /// // Fetch tracks between January 1, 2024 and February 1, 2024 (UTC)
-    /// let tracks = client.recent_tracks()
-    ///     .builder("username")
+    /// let tracks = client.recent_tracks("username")
     ///     .between(1704067200, 1706745600)
     ///     .fetch()
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub const fn between(mut self, from: i64, to: i64) -> Self {

@@ -371,13 +371,15 @@ impl FileHandler {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```no_run
     /// use lastfm_client::{file_handler::FileHandler, RecentTrack};
-    ///
+    /// # fn example() -> Result<(), Box<dyn std::error::Error>> {
     /// let tracks = FileHandler::load_sqlite::<RecentTrack>("data/recent_tracks.db")?;
-    /// let top = tracks.to_set();        // TrackList<ScoredTrack>
+    /// let top = tracks.to_set(); // TrackList<ScoredTrack>
     /// let artists = tracks.top_artists(); // TrackList<ScoredArtist>
     /// println!("Streak: {} day(s)", tracks.streak());
+    /// # Ok(())
+    /// # }
     /// ```
     #[cfg(feature = "sqlite")]
     pub fn load_sqlite<T: crate::sqlite::SqliteLoadable>(

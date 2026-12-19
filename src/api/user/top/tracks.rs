@@ -65,14 +65,16 @@ impl TopTracksRequestBuilder {
     ///   If not set, defaults to the Last.fm API's default behavior (typically overall).
     ///
     /// # Example
-    /// ```ignore
-    /// use lastfm_client::api::Period;
-    ///
+    /// ```no_run
+    /// use lastfm_client::{LastFmClient, api::Period, prelude::*};
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
     /// let tracks = client.top_tracks("username")
     ///     .period(Period::Month)
     ///     .limit(50)
     ///     .fetch()
     ///     .await?;
+    /// # Ok(())
+    /// # }
     /// ```
     #[must_use]
     pub const fn period(mut self, period: Period) -> Self {
