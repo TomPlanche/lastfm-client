@@ -4,16 +4,23 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Semaphore;
 
-/// Rate limiter using sliding window algorithm
+/// The current window of the rate limiter: when it started and how many requests it allowed.
+#[derive(Debug)]
+struct Window {
+    start: Instant,
+    count: u32,
+}
+
+/// Rate limiter using a window of fixed length
+///
+/// The limiter allows `max_requests` requests in each window of `per_duration`.
+/// When a window is full, a request waits until the window ends.
 #[derive(Debug)]
 pub struct RateLimiter {
     max_requests: u32,
     per_duration: Duration,
-    semaphore: Arc<Semaphore>,
-    window_start: Arc<Mutex<Instant>>,
-    request_count: Arc<Mutex<u32>>,
+    window: Mutex<Window>,
 }
 
 impl RateLimiter {
@@ -36,59 +43,40 @@ impl RateLimiter {
         Self {
             max_requests,
             per_duration,
-            semaphore: Arc::new(Semaphore::new(max_requests as usize)),
-            window_start: Arc::new(Mutex::new(Instant::now())),
-            request_count: Arc::new(Mutex::new(0)),
+            window: Mutex::new(Window {
+                start: Instant::now(),
+                count: 0,
+            }),
         }
     }
 
     /// Acquire permission to make a request
     ///
-    /// This will block until a slot is available according to the rate limit
-    ///
-    /// # Panics
-    /// Panics if acquiring a semaphore permit fails (should be unreachable under normal operation).
+    /// This waits until a slot is available according to the rate limit.
+    /// The method cannot fail.
     pub async fn acquire(&self) {
-        #[allow(clippy::unwrap_used)]
-        let _permit = self.semaphore.acquire().await.unwrap();
+        loop {
+            // Hold the lock only to read and update the window, never during the sleep.
+            let wait = {
+                let mut window = self.window.lock();
 
-        let sleep_time = {
-            let mut count = self.request_count.lock();
-            let mut window = self.window_start.lock();
+                // If the window has ended, start a new one
+                if window.start.elapsed() >= self.per_duration {
+                    window.start = Instant::now();
+                    window.count = 0;
+                }
 
-            let elapsed = window.elapsed();
+                if window.count < self.max_requests {
+                    window.count += 1;
+                    return;
+                }
 
-            // If the window has expired, reset it
-            if elapsed >= self.per_duration {
-                *window = Instant::now();
-                *count = 0;
-            }
+                self.per_duration.saturating_sub(window.start.elapsed())
+            };
 
-            // If we've hit the limit, return the sleep time
-            if *count >= self.max_requests {
-                let sleep_time = self.per_duration.saturating_sub(elapsed);
-                drop(count);
-                drop(window);
-                Some(sleep_time)
-            } else {
-                *count += 1;
-                drop(count);
-                drop(window);
-                None
-            }
-        };
+            tracing::debug!(?wait, "rate limit reached, sleeping");
 
-        // Sleep outside the lock if needed
-        if let Some(duration) = sleep_time {
-            if duration > Duration::ZERO {
-                tracing::debug!(?duration, "rate limit reached, sleeping");
-
-                tokio::time::sleep(duration).await;
-            }
-
-            // Reset the window after sleeping
-            *self.window_start.lock() = Instant::now();
-            *self.request_count.lock() = 1; // Count this request
+            tokio::time::sleep(wait).await;
         }
     }
 
@@ -107,7 +95,7 @@ impl RateLimiter {
     /// Get the current request count in the current window
     #[must_use]
     pub fn current_count(&self) -> u32 {
-        *self.request_count.lock()
+        self.window.lock().count
     }
 }
 
@@ -177,6 +165,28 @@ mod tests {
 
         let all_three = start.elapsed();
         assert!(all_three >= Duration::from_millis(100));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::unwrap_used)]
+    async fn test_rate_limiter_concurrent_requests() {
+        let limiter = Arc::new(RateLimiter::new(2, Duration::from_millis(100)));
+
+        let start = Instant::now();
+
+        // 5 requests at the same time need 3 windows: 2, 2 and 1 requests.
+        let tasks: Vec<_> = (0..5)
+            .map(|_| {
+                let limiter = Arc::clone(&limiter);
+                tokio::spawn(async move { limiter.acquire().await })
+            })
+            .collect();
+
+        for task in tasks {
+            task.await.unwrap();
+        }
+
+        assert!(start.elapsed() >= Duration::from_millis(200));
     }
 
     #[tokio::test]

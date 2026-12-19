@@ -14,7 +14,7 @@ lastfm-client = "6.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-This crate enables only the `time` and `sync` features of `tokio`. Your crate must enable the runtime features that it uses. For example, enable `macros` for `#[tokio::main]`.
+This crate enables only the `time` feature of `tokio`. Your crate must enable the runtime features that it uses. For example, enable `macros` for `#[tokio::main]`.
 
 ### Optional features
 
@@ -619,7 +619,7 @@ Version 6.0 updates `reqwest`, `rusqlite` and `tokio`. These changes break the p
 
 1. Update your `reqwest` dependency to 0.13 if you use `LastFmError::Network` or `ReqwestClient::with_client`. Both contain `reqwest` types.
 2. Update your `rusqlite` dependency to 0.43 if you implement `SqliteExportable` or `SqliteLoadable`.
-3. Enable the `tokio` features that you use. This crate now enables only `time` and `sync`. For `#[tokio::main]`, add `macros` and `rt-multi-thread`.
+3. Enable the `tokio` features that you use. This crate now enables only `time`. For `#[tokio::main]`, add `macros` and `rt-multi-thread`.
 4. Check the TLS backend. The `default-tls` feature now uses `rustls` and no longer uses the TLS library of the operating system. To keep the old behavior, set `default-features = false` and enable `native-tls`.
 
 ### From 2.x to 3.0

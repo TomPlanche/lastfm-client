@@ -32,8 +32,8 @@ rusqlite  = { version = "0.43", features = ["bundled"], optional = true }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0"
-# The library only needs timers (retry delays) and a semaphore (rate limiter).
-tokio = { version = "1.54.1", features = ["time", "sync"] }
+# The library only needs timers (retry delays and rate limiter delays).
+tokio = { version = "1.54.1", features = ["time"] }
 tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
 
