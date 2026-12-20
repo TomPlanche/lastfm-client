@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.3.0] - 2026-12-20
+
 ### Added
 
 - New methods to change the data of a user: `scrobble`, `scrobble_batch`, `now_playing`, `love` and `unlove`. They call `track.scrobble`, `track.updateNowPlaying`, `track.love` and `track.unlove`. A scrobble request has 1 to 50 scrobbles. The `Scrobble` type holds one scrobble, and `ScrobbleResult` shows which scrobbles Last.fm accepted and ignored.
