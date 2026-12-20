@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The CSV file of extended recent tracks now has the layout of extended tracks. Before, the file had the layout of normal tracks. It had no artist name, no album name and no URL of the artist or of the album. This change affects `fetch_extended_and_save` and `fetch_extended_and_update` with a CSV file, and `FileHandler::append_or_create_csv` with extended tracks.
+- The CSV file of scored albums (the result of `top_albums` on a `TrackList`) now has the `artist` column. Before, the file had the layout of scored artists.
 - `RateLimiter::acquire` no longer has a panic path. The `# Panics` section is removed.
 - The doctests that had the `ignore` attribute now compile. The documentation of `since`, `between` and the `sqlite` module used calls that do not exist, and these examples are now correct.
 
