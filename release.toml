@@ -3,6 +3,10 @@
 # Release only from the main branch.
 allow-branch = ["main"]
 
+# The CI publishes the crate when the tag is pushed (see .forgejo/workflows/release.yml).
+# cargo-release only makes the commit and the tag, and pushes them.
+publish = false
+
 # One tag for the crate, for example v6.2.0.
 tag-name = "v{{version}}"
 tag-message = "Release {{version}}"
