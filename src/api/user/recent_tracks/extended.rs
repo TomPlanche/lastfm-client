@@ -1,7 +1,7 @@
 //! Extended-track methods on `RecentTracksRequestBuilder`.
 
 use crate::api::constants::METHOD_RECENT_TRACKS;
-use crate::api::fetch_utils::{ResourceContainer, fetch};
+use crate::api::fetch_utils::{ResourceContainer, fetch, fetch_stream};
 use crate::error::Result;
 use crate::file_handler::FileHandler;
 use crate::types::{
@@ -9,6 +9,7 @@ use crate::types::{
 };
 use crate::url_builder::QueryParams;
 
+use futures::stream::BoxStream;
 use serde::de::DeserializeOwned;
 
 use super::builder::{RecentTracksRequestBuilder, validate_date_range};
@@ -33,6 +34,36 @@ impl RecentTracksRequestBuilder {
         fetch_tracks_extended::<UserRecentTracksExtended>(&self, limit, params)
             .await
             .map(TrackList::from)
+    }
+
+    /// Stream the tracks with extended information one at a time.
+    ///
+    /// This method works like [`stream`](Self::stream), but each item is a
+    /// [`RecentTrackExtended`].
+    ///
+    /// # Errors
+    /// Returns an error if the date range is invalid, the first request fails, or the
+    /// response cannot be parsed. The items of the stream return the errors of the next
+    /// requests.
+    pub async fn stream_extended(self) -> Result<BoxStream<'static, Result<RecentTrackExtended>>> {
+        validate_date_range(self.from, self.to)?;
+
+        let mut params = self.build_params();
+        params.insert("extended".to_string(), "1".to_string());
+
+        let limit = self
+            .limit
+            .map_or(TrackLimit::Unlimited, TrackLimit::Limited);
+
+        fetch_stream::<RecentTrackExtended, UserRecentTracksExtended>(
+            self.http,
+            self.config,
+            self.username,
+            METHOD_RECENT_TRACKS,
+            limit,
+            params,
+        )
+        .await
     }
 
     /// Fetch tracks with extended information and save them to a file.
@@ -199,7 +230,7 @@ async fn fetch_tracks_extended<T>(
     additional_params: QueryParams,
 ) -> Result<Vec<RecentTrackExtended>>
 where
-    T: DeserializeOwned + ResourceContainer<ItemType = RecentTrackExtended>,
+    T: DeserializeOwned + ResourceContainer<ItemType = RecentTrackExtended> + Send + 'static,
 {
     fetch::<RecentTrackExtended, T>(
         builder.http.clone(),

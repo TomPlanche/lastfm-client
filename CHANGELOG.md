@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The builders of recent tracks, loved tracks, top tracks, top artists and top albums have a new method, `stream`. It gives the items one at a time, and keeps at most `max_concurrent_requests` pages in memory. The builder of recent tracks also has `stream_extended`. The progress callback is not called for a stream.
+
 ## [6.1.0] - 2026-12-20
 
 ### Added
