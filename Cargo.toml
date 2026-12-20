@@ -8,6 +8,7 @@ license = "MIT"
 repository = "https://github.com/TomPlanche/lastfm-client"
 keywords = ["lastfm", "api", "async", "music", "scrobble"]
 categories = ["api-bindings", "web-programming"]
+exclude = [".forgejo/", ".github/", "hooksmith.yaml", ".env.exemple"]
 
 [features]
 default = ["default-tls"]
