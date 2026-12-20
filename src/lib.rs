@@ -63,11 +63,15 @@ pub mod prelude {
 
 // Re-export API clients
 pub use api::{
-    FriendsRequestBuilder, LovedTracksRequestBuilder, PersonalTagsRequestBuilder, ProgressCallback,
+    AlbumInfoRequestBuilder, ArtistInfoRequestBuilder, FriendsRequestBuilder,
+    LovedTracksRequestBuilder, PersonalTagsRequestBuilder, ProgressCallback,
     RecentTracksRequestBuilder, TopAlbumsRequestBuilder, TopArtistsRequestBuilder,
-    TopTagsRequestBuilder, TopTracksRequestBuilder, UserInfoRequestBuilder,
-    WeeklyAlbumChartRequestBuilder, WeeklyArtistChartRequestBuilder, WeeklyChartListRequestBuilder,
-    WeeklyTrackChartRequestBuilder,
+    TopTagsRequestBuilder, TopTracksRequestBuilder, TrackInfoRequestBuilder,
+    UserInfoRequestBuilder, WeeklyAlbumChartRequestBuilder, WeeklyArtistChartRequestBuilder,
+    WeeklyChartListRequestBuilder, WeeklyTrackChartRequestBuilder,
+};
+pub use types::{
+    AlbumInfo, AlbumInfoTrack, ArtistInfo, InfoTag, SimilarArtist, TrackInfo, TrackInfoAlbum, Wiki,
 };
 pub use types::{
     FriendProfile, FriendsPage, PersonalTaggedAlbum, PersonalTaggedAlbumsPage,

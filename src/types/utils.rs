@@ -89,6 +89,76 @@ where
     }
 }
 
+/// Custom deserializer for an optional u64 value that can be a string or a number
+///
+/// Global play counts and listener counts can be large, so they use `u64`.
+/// The values `null` and the empty string give `None`.
+pub(crate) fn opt_u64_from_str<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StringOrNum {
+        String(String),
+        Number(u64),
+    }
+
+    Ok(match Option::<StringOrNum>::deserialize(deserializer)? {
+        Some(StringOrNum::String(s)) if !s.is_empty() => {
+            Some(s.parse::<u64>().map_err(serde::de::Error::custom)?)
+        }
+        Some(StringOrNum::Number(n)) => Some(n),
+        _ => None,
+    })
+}
+
+/// Like [`bool_from_str`], but `null` and the empty string give `None`.
+pub(crate) fn opt_bool_from_str<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StringOrBool {
+        String(String),
+        Bool(bool),
+    }
+
+    Ok(match Option::<StringOrBool>::deserialize(deserializer)? {
+        Some(StringOrBool::String(s)) => match s.to_lowercase().as_str() {
+            "1" | "true" => Some(true),
+            "0" | "false" => Some(false),
+            _ => None,
+        },
+        Some(StringOrBool::Bool(b)) => Some(b),
+        None => None,
+    })
+}
+
+/// Custom deserializer that gives the default value when a field is a blank value.
+///
+/// The Last.fm API returns `""` instead of an object for empty nested lists, such as the
+/// tags of an unknown artist. This deserializer reads the value when it has the expected
+/// shape and gives `T::default()` for any other shape.
+pub(crate) fn default_if_blank<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Shape<T> {
+        Value(T),
+        Blank(serde::de::IgnoredAny),
+    }
+
+    Ok(match Shape::<T>::deserialize(deserializer)? {
+        Shape::Value(value) => value,
+        Shape::Blank(_) => T::default(),
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

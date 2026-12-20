@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Three new methods read the details of an artist, an album, and a track: `artist_info`, `album_info`, and `track_info`. They call `artist.getInfo`, `album.getInfo`, and `track.getInfo`. They return `ArtistInfo`, `AlbumInfo`, and `TrackInfo`. Each builder has `autocorrect` and `username`. The artist and album builders also have `lang`. These methods do not need a user name, and they do not need a session key.
 - `Cargo.toml` now sets `rust-version = "1.95"`. This is the oldest Rust version that the dependencies accept.
 - The CI has 4 new jobs: documentation build with warnings denied, minimum Rust version check, security audit with `cargo audit`, and API compatibility check with `cargo semver-checks` on pull requests.
 
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Url::build` now percent-encodes the names and the values of the query parameters. Before, a value with `&`, `#`, or `+` changed the meaning of the URL. For example, the tag name of `personal_tags` could break the request.
 - The CSV file of extended recent tracks now has the layout of extended tracks. Before, the file had the layout of normal tracks. It had no artist name, no album name and no URL of the artist or of the album. This change affects `fetch_extended_and_save` and `fetch_extended_and_update` with a CSV file, and `FileHandler::append_or_create_csv` with extended tracks.
 - The CSV file of scored albums (the result of `top_albums` on a `TrackList`) now has the `artist` column. Before, the file had the layout of scored artists.
 - `RateLimiter::acquire` no longer has a panic path. The `# Panics` section is removed.

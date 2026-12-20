@@ -1,7 +1,8 @@
 use crate::api::{
-    FriendsRequestBuilder, LovedTracksRequestBuilder, PersonalTagsRequestBuilder,
-    RecentTracksRequestBuilder, TopAlbumsRequestBuilder, TopArtistsRequestBuilder,
-    TopTagsRequestBuilder, TopTracksRequestBuilder, UserInfoRequestBuilder,
+    AlbumInfoRequestBuilder, ArtistInfoRequestBuilder, FriendsRequestBuilder,
+    LovedTracksRequestBuilder, PersonalTagsRequestBuilder, RecentTracksRequestBuilder,
+    TopAlbumsRequestBuilder, TopArtistsRequestBuilder, TopTagsRequestBuilder,
+    TopTracksRequestBuilder, TrackInfoRequestBuilder, UserInfoRequestBuilder,
     WeeklyAlbumChartRequestBuilder, WeeklyArtistChartRequestBuilder, WeeklyChartListRequestBuilder,
     WeeklyTrackChartRequestBuilder,
 };
@@ -379,6 +380,73 @@ impl LastFmClient {
     /// ```
     pub fn user_info(&self, username: impl Into<String>) -> UserInfoRequestBuilder {
         UserInfoRequestBuilder::new(self.http.clone(), self.config.clone(), username.into())
+    }
+
+    /// Get a builder for artist detail requests
+    ///
+    /// # Example
+    /// ```no_run
+    /// # use lastfm_client::LastFmClient;
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
+    /// let info = client.artist_info("Radiohead").lang("fr").fetch().await?;
+    /// println!("{} has {} listeners", info.name, info.listeners);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn artist_info(&self, artist: impl Into<String>) -> ArtistInfoRequestBuilder {
+        ArtistInfoRequestBuilder::new(self.http.clone(), self.config.clone(), artist.into())
+    }
+
+    /// Get a builder for album detail requests
+    ///
+    /// # Example
+    /// ```no_run
+    /// # use lastfm_client::LastFmClient;
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
+    /// let info = client.album_info("Radiohead", "OK Computer").fetch().await?;
+    /// println!("{} has {} tracks", info.name, info.tracks.len());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn album_info(
+        &self,
+        artist: impl Into<String>,
+        album: impl Into<String>,
+    ) -> AlbumInfoRequestBuilder {
+        AlbumInfoRequestBuilder::new(
+            self.http.clone(),
+            self.config.clone(),
+            artist.into(),
+            album.into(),
+        )
+    }
+
+    /// Get a builder for track detail requests
+    ///
+    /// # Example
+    /// ```no_run
+    /// # use lastfm_client::LastFmClient;
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
+    /// let info = client
+    ///     .track_info("Radiohead", "Karma Police")
+    ///     .username("rj")
+    ///     .fetch()
+    ///     .await?;
+    /// println!("{} scrobbles by rj", info.user_play_count.unwrap_or(0));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn track_info(
+        &self,
+        artist: impl Into<String>,
+        track: impl Into<String>,
+    ) -> TrackInfoRequestBuilder {
+        TrackInfoRequestBuilder::new(
+            self.http.clone(),
+            self.config.clone(),
+            artist.into(),
+            track.into(),
+        )
     }
 
     /// Check if a Last.fm user exists

@@ -40,6 +40,15 @@ pub const METHOD_FRIENDS: &str = "user.getfriends";
 /// Last.fm API method for fetching a user's personal tags
 pub const METHOD_PERSONAL_TAGS: &str = "user.getpersonaltags";
 
+/// Last.fm API method for fetching the details of an artist
+pub const METHOD_ARTIST_INFO: &str = "artist.getinfo";
+
+/// Last.fm API method for fetching the details of an album
+pub const METHOD_ALBUM_INFO: &str = "album.getinfo";
+
+/// Last.fm API method for fetching the details of a track
+pub const METHOD_TRACK_INFO: &str = "track.getinfo";
+
 /// Maximum number of tracks that can be fetched in a single API request
 pub const API_MAX_LIMIT: u32 = 1000;
 

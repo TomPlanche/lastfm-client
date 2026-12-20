@@ -1,6 +1,7 @@
 mod albums;
 mod artists;
 mod friends;
+mod info;
 mod period;
 mod personal_tags;
 mod tags;
@@ -17,6 +18,10 @@ pub use albums::*;
 pub use artists::*;
 pub(crate) use friends::FriendsResponse;
 pub use friends::{FriendProfile, FriendsPage};
+pub use info::{
+    AlbumInfo, AlbumInfoTrack, ArtistInfo, InfoTag, SimilarArtist, TrackInfo, TrackInfoAlbum, Wiki,
+};
+pub(crate) use info::{AlbumInfoResponse, ArtistInfoResponse, TrackInfoResponse};
 pub use period::{Period, TrackLimit};
 pub use personal_tags::{
     PersonalTaggedAlbum, PersonalTaggedAlbumsPage, PersonalTaggedArtist, PersonalTaggedArtistsPage,

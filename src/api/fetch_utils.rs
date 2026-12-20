@@ -16,6 +16,44 @@ pub(crate) fn user_params(method: &str, username: &str, api_key: &str) -> QueryP
     params
 }
 
+/// Optional parameters that the `artist.getInfo`, `album.getInfo` and `track.getInfo`
+/// methods share.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InfoOptions {
+    pub(crate) lang: Option<String>,
+    pub(crate) autocorrect: Option<bool>,
+    pub(crate) username: Option<String>,
+}
+
+/// Build the parameters of a request to a method that does not take a user name.
+///
+/// Inserts `method`, `api_key`, and `format=json`, then the parameters in `extra`, then the
+/// optional parameters in `options`.
+pub(crate) fn info_params(
+    method: &str,
+    api_key: &str,
+    extra: &[(&str, &str)],
+    options: &InfoOptions,
+) -> QueryParams {
+    let mut params = QueryParams::new();
+    params.insert("method".to_string(), method.to_string());
+    params.insert("api_key".to_string(), api_key.to_string());
+    params.insert("format".to_string(), "json".to_string());
+    for (key, value) in extra {
+        params.insert((*key).to_string(), (*value).to_string());
+    }
+    if let Some(lang) = &options.lang {
+        params.insert("lang".to_string(), lang.clone());
+    }
+    if let Some(autocorrect) = options.autocorrect {
+        params.insert("autocorrect".to_string(), u8::from(autocorrect).to_string());
+    }
+    if let Some(username) = &options.username {
+        params.insert("username".to_string(), username.clone());
+    }
+    params
+}
+
 use futures::{StreamExt, stream};
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
