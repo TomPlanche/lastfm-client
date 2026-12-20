@@ -3,6 +3,11 @@ use std::collections::HashMap;
 /// Query parameter map for URL construction
 pub type QueryParams = HashMap<String, String>;
 
+/// Percent-encode a query string component.
+fn encode(component: &str) -> String {
+    url::form_urlencoded::byte_serialize(component.as_bytes()).collect()
+}
+
 /// URL builder for constructing API request URLs
 #[derive(Debug, Clone)]
 pub struct Url {
@@ -38,7 +43,7 @@ impl Url {
         let query_string: Vec<String> = self
             .query_params
             .iter()
-            .map(|(k, v)| format!("{k}={v}"))
+            .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
             .collect();
 
         format!("{}?{}", self.base, query_string.join("&"))
@@ -88,6 +93,19 @@ mod tests {
         assert!(
             built_url == "https://www.example.com?page=1&limit=10"
                 || built_url == "https://www.example.com?limit=10&page=1"
+        );
+    }
+
+    #[test]
+    fn test_special_characters_are_encoded() {
+        let url = Url::new("https://www.example.com").add_args(HashMap::from([(
+            "artist".to_string(),
+            "Simon & Garfunkel/AC DC=1".to_string(),
+        )]));
+
+        assert_eq!(
+            url.build(),
+            "https://www.example.com?artist=Simon+%26+Garfunkel%2FAC+DC%3D1"
         );
     }
 

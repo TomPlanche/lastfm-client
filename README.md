@@ -493,11 +493,54 @@ client.top_tracks("username")
 
 `top_artists` returns `TrackList<TopArtist>`. `top_albums` returns `TrackList<TopAlbum>`.
 
+### Artist, album and track details
+
+These methods do not need a user name. Last.fm accepts any artist, album, or track name. The library encodes special characters, so names like `AC/DC` and `Simon & Garfunkel` work.
+
+```rust
+let artist = client.artist_info("Radiohead").lang("fr").fetch().await?;
+println!("{}: {} listeners", artist.name, artist.listeners);
+
+let album = client.album_info("Radiohead", "OK Computer").fetch().await?;
+for track in &album.tracks {
+    println!("{:?}. {}", track.rank, track.name);
+}
+
+// Add a user name to get the play count of this user and the loved state
+let track = client
+    .track_info("Radiohead", "Karma Police")
+    .username("username")
+    .fetch()
+    .await?;
+println!("{:?} scrobbles, loved: {:?}", track.user_play_count, track.user_loved);
+```
+
 ### User info
 
 ```rust
 client.user_info("username").fetch()         // UserInfo
 client.user_exists("username").await?        // bool
+```
+
+### Artist info, album info and track info
+
+```rust
+client.artist_info("artist")
+    .lang("fr")            // ISO 639 alpha-2 code of the biography
+    .autocorrect(true)     // Let Last.fm correct a misspelled name
+    .username("username")  // Add the play count of this user
+    .fetch()               // ArtistInfo
+
+client.album_info("artist", "album")
+    .lang("fr")
+    .autocorrect(true)
+    .username("username")
+    .fetch()               // AlbumInfo
+
+client.track_info("artist", "track")
+    .autocorrect(true)
+    .username("username")  // Add the play count and the loved state of this user
+    .fetch()               // TrackInfo
 ```
 
 ### Top tags
