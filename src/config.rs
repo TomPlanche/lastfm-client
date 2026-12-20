@@ -13,9 +13,13 @@ pub struct RateLimit {
 }
 
 /// Client configuration
-#[derive(Debug, Clone)]
+///
+/// The `Debug` output hides the API secret and the session key.
+#[derive(Clone)]
 pub struct Config {
     pub(crate) api_key: String,
+    pub(crate) api_secret: Option<String>,
+    pub(crate) session_key: Option<String>,
     pub(crate) user_agent: String,
     pub(crate) timeout: Duration,
     pub(crate) max_concurrent_requests: usize,
@@ -24,11 +28,46 @@ pub struct Config {
     pub(crate) api_rate_limit_delay: Duration,
 }
 
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let hidden = |value: &Option<String>| value.as_ref().map(|_| "<hidden>");
+
+        f.debug_struct("Config")
+            .field("api_key", &self.api_key)
+            .field("api_secret", &hidden(&self.api_secret))
+            .field("session_key", &hidden(&self.session_key))
+            .field("user_agent", &self.user_agent)
+            .field("timeout", &self.timeout)
+            .field("max_concurrent_requests", &self.max_concurrent_requests)
+            .field("retry_attempts", &self.retry_attempts)
+            .field("rate_limit", &self.rate_limit)
+            .field("api_rate_limit_delay", &self.api_rate_limit_delay)
+            .finish()
+    }
+}
+
 impl Config {
     /// Get the API key
     #[must_use]
     pub fn api_key(&self) -> &str {
         &self.api_key
+    }
+
+    /// Get the API secret, if set
+    ///
+    /// Last.fm calls it the "shared secret". Requests that change data and the `auth.*`
+    /// methods need it to sign the request.
+    #[must_use]
+    pub fn api_secret(&self) -> Option<&str> {
+        self.api_secret.as_deref()
+    }
+
+    /// Get the session key of the user, if set
+    ///
+    /// Requests that change data of a user need it. `auth_session` gives it.
+    #[must_use]
+    pub fn session_key(&self) -> Option<&str> {
+        self.session_key.as_deref()
     }
 
     /// Get the user agent
@@ -72,6 +111,8 @@ impl Config {
 #[derive(Debug, Default)]
 pub struct ConfigBuilder {
     api_key: Option<String>,
+    api_secret: Option<String>,
+    session_key: Option<String>,
     user_agent: Option<String>,
     timeout: Option<Duration>,
     max_concurrent_requests: Option<usize>,
@@ -98,6 +139,43 @@ impl ConfigBuilder {
     #[must_use]
     pub fn api_key(mut self, key: impl Into<String>) -> Self {
         self.api_key = Some(key.into());
+        self
+    }
+
+    /// Set the API secret (the "shared secret" of the Last.fm API account)
+    ///
+    /// Requests that change data and the `auth.*` methods need it. If not set, the builder
+    /// reads the `LAST_FM_API_SECRET` environment variable.
+    ///
+    /// # Example
+    /// ```
+    /// use lastfm_client::ConfigBuilder;
+    ///
+    /// let builder = ConfigBuilder::new().api_key("key").api_secret("secret");
+    /// ```
+    #[must_use]
+    pub fn api_secret(mut self, secret: impl Into<String>) -> Self {
+        self.api_secret = Some(secret.into());
+        self
+    }
+
+    /// Set the session key of the user
+    ///
+    /// Requests that change data of a user need it. If not set, the builder reads the
+    /// `LAST_FM_SESSION_KEY` environment variable.
+    ///
+    /// # Example
+    /// ```
+    /// use lastfm_client::ConfigBuilder;
+    ///
+    /// let builder = ConfigBuilder::new()
+    ///     .api_key("key")
+    ///     .api_secret("secret")
+    ///     .session_key("session");
+    /// ```
+    #[must_use]
+    pub fn session_key(mut self, key: impl Into<String>) -> Self {
+        self.session_key = Some(key.into());
         self
     }
 
@@ -230,8 +308,19 @@ impl ConfigBuilder {
             ));
         }
 
+        // A value that is not set in the builder comes from the environment
+        let non_empty = |value: String| (!value.is_empty()).then_some(value);
+        let api_secret = self
+            .api_secret
+            .or_else(|| env::var("LAST_FM_API_SECRET").ok().and_then(non_empty));
+        let session_key = self
+            .session_key
+            .or_else(|| env::var("LAST_FM_SESSION_KEY").ok().and_then(non_empty));
+
         Ok(Config {
             api_key,
+            api_secret,
+            session_key,
             user_agent,
             timeout: self.timeout.unwrap_or(Duration::from_secs(30)),
             max_concurrent_requests,

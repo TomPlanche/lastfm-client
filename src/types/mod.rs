@@ -4,6 +4,7 @@ mod friends;
 mod info;
 mod period;
 mod personal_tags;
+mod scrobble;
 mod tags;
 mod track_list;
 mod tracks;
@@ -30,6 +31,10 @@ pub use personal_tags::{
 pub(crate) use personal_tags::{
     PersonalTaggedAlbumsResponse, PersonalTaggedArtistsResponse, PersonalTaggedTracksResponse,
 };
+pub(crate) use scrobble::{
+    AuthTokenResponse, NowPlayingResponse, ScrobbleResponse, SessionResponse,
+};
+pub use scrobble::{IgnoredMessage, Scrobble, ScrobbleOutcome, ScrobbleResult, Session};
 pub(crate) use tags::TopTagsResponse;
 pub use tags::UserTopTag;
 pub use track_list::TrackList;

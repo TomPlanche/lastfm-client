@@ -12,7 +12,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use futures::StreamExt;
-use lastfm_client::{LastFmClient, LastFmError, LimitBuilder};
+use lastfm_client::{LastFmClient, LastFmError, LimitBuilder, Scrobble};
 
 fn client() -> LastFmClient {
     LastFmClient::new().expect("set the LAST_FM_API_KEY environment variable")
@@ -180,4 +180,76 @@ async fn live_stream_of_top_artists() {
     println!("{} artists", artists.len());
     assert_ne!(artists.len(), 0);
     assert!(artists.len() <= 50);
+}
+
+// The tests below check that Last.fm accepts the signature of the client. They need
+// LAST_FM_API_SECRET. They never change data: a token changes nothing, and the second
+// test uses a session key that does not exist.
+
+#[tokio::test]
+#[ignore = "uses the real Last.fm API and needs LAST_FM_API_SECRET"]
+async fn live_auth_token_accepts_the_signature() {
+    let client = client();
+
+    let token = client.auth_token().fetch().await.unwrap();
+
+    println!("token of {} characters", token.len());
+    assert_ne!(token.len(), 0);
+    assert!(client.auth_url(&token).contains(&token));
+}
+
+/// A client with the real API key and secret, and a session key that does not exist.
+fn client_with_a_fake_session() -> LastFmClient {
+    let secret = std::env::var("LAST_FM_API_SECRET").expect("set LAST_FM_API_SECRET");
+    let api_key = std::env::var("LAST_FM_API_KEY").expect("set LAST_FM_API_KEY");
+    let config = lastfm_client::ConfigBuilder::new()
+        .api_key(api_key)
+        .api_secret(secret)
+        .session_key("this-session-key-does-not-exist")
+        .build()
+        .unwrap();
+
+    LastFmClient::from_config(config)
+}
+
+/// Code 13 is "Invalid method signature" and code 10 is "Invalid API key". Another code,
+/// for example 9 (invalid session key), shows that Last.fm accepted the signature.
+fn assert_signature_accepted(error: &LastFmError) {
+    println!("{error}");
+    match error {
+        LastFmError::Api { error_code, .. } => {
+            assert_ne!(*error_code, 13, "Last.fm rejected the signature");
+            assert_ne!(*error_code, 10, "Last.fm rejected the API key");
+        }
+        other => panic!("expected an API error, got {other}"),
+    }
+}
+
+#[tokio::test]
+#[ignore = "uses the real Last.fm API and needs LAST_FM_API_SECRET"]
+async fn live_write_request_with_a_fake_session_is_signed_correctly() {
+    let error = client_with_a_fake_session()
+        .love("Radiohead", "Karma Police")
+        .send()
+        .await
+        .unwrap_err();
+
+    assert_signature_accepted(&error);
+}
+
+#[tokio::test]
+#[ignore = "uses the real Last.fm API and needs LAST_FM_API_SECRET"]
+async fn live_scrobble_batch_with_a_fake_session_is_signed_correctly() {
+    // The names `artist[0]`, `track[1]` and the UTF-8 values are the risky parts of the
+    // signature. The fake session key makes Last.fm refuse the request, so nothing is scrobbled.
+    let error = client_with_a_fake_session()
+        .scrobble_batch([
+            Scrobble::new("Sigur Rós", "Hoppípolla", 1_700_000_000).album("Takk..."),
+            Scrobble::new("Björk", "Jóga", 1_700_000_300).track_number(2),
+        ])
+        .send()
+        .await
+        .unwrap_err();
+
+    assert_signature_accepted(&error);
 }

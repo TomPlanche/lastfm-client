@@ -1,5 +1,6 @@
 use crate::client::HttpClient;
 use crate::error::Result;
+use crate::url_builder::QueryParams;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -139,6 +140,11 @@ impl<C: HttpClient + Send + Sync> HttpClient for RateLimitedClient<C> {
     async fn get(&self, url: &str) -> Result<serde_json::Value> {
         self.limiter.acquire().await;
         self.inner.get(url).await
+    }
+
+    async fn post(&self, url: &str, form: &QueryParams) -> Result<serde_json::Value> {
+        self.limiter.acquire().await;
+        self.inner.post(url, form).await
     }
 }
 

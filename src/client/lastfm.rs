@@ -1,16 +1,18 @@
 use crate::api::{
-    AlbumInfoRequestBuilder, ArtistInfoRequestBuilder, FriendsRequestBuilder,
-    LovedTracksRequestBuilder, PersonalTagsRequestBuilder, RecentTracksRequestBuilder,
-    TopAlbumsRequestBuilder, TopArtistsRequestBuilder, TopTagsRequestBuilder,
-    TopTracksRequestBuilder, TrackInfoRequestBuilder, UserInfoRequestBuilder,
-    WeeklyAlbumChartRequestBuilder, WeeklyArtistChartRequestBuilder, WeeklyChartListRequestBuilder,
-    WeeklyTrackChartRequestBuilder,
+    AlbumInfoRequestBuilder, ArtistInfoRequestBuilder, AuthSessionRequestBuilder,
+    AuthTokenRequestBuilder, FriendsRequestBuilder, LoveRequestBuilder, LovedTracksRequestBuilder,
+    NowPlayingRequestBuilder, PersonalTagsRequestBuilder, RecentTracksRequestBuilder,
+    ScrobbleRequestBuilder, TopAlbumsRequestBuilder, TopArtistsRequestBuilder,
+    TopTagsRequestBuilder, TopTracksRequestBuilder, TrackInfoRequestBuilder,
+    UserInfoRequestBuilder, WeeklyAlbumChartRequestBuilder, WeeklyArtistChartRequestBuilder,
+    WeeklyChartListRequestBuilder, WeeklyTrackChartRequestBuilder,
 };
 use crate::client::{
     HttpClient, RateLimitedClient, RateLimiter, ReqwestClient, RetryClient, RetryPolicy,
 };
 use crate::config::{Config, ConfigBuilder};
 use crate::error::Result;
+use crate::types::Scrobble;
 use std::sync::Arc;
 
 /// Main Last.fm API client
@@ -446,6 +448,125 @@ impl LastFmClient {
             self.config.clone(),
             artist.into(),
             track.into(),
+        )
+    }
+
+    /// Get a builder for token requests (step 1 of the authentication)
+    ///
+    /// The client needs an API secret. The token is valid for 60 minutes and works only once.
+    ///
+    /// # Example
+    /// ```no_run
+    /// # use lastfm_client::LastFmClient;
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
+    /// // 1. Get a token and send the user to the authorization page
+    /// let token = client.auth_token().fetch().await?;
+    /// println!("Open {}", client.auth_url(&token));
+    ///
+    /// // 2. After the user authorizes the application, get the session
+    /// let session = client.auth_session(&token).fetch().await?;
+    /// println!("The session key of {} is {}", session.name, session.key);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn auth_token(&self) -> AuthTokenRequestBuilder {
+        AuthTokenRequestBuilder::new(self.http.clone(), self.config.clone())
+    }
+
+    /// Build the URL where the user authorizes the application (step 2 of the authentication)
+    ///
+    /// The method does not make a request.
+    #[must_use]
+    pub fn auth_url(&self, token: &str) -> String {
+        crate::api::auth::auth_url(&self.config, token)
+    }
+
+    /// Get a builder for session requests (step 3 of the authentication)
+    ///
+    /// The user must authorize the token on the page of [`auth_url`](Self::auth_url) first.
+    pub fn auth_session(&self, token: impl Into<String>) -> AuthSessionRequestBuilder {
+        AuthSessionRequestBuilder::new(self.http.clone(), self.config.clone(), token.into())
+    }
+
+    /// Get a builder for scrobble requests
+    ///
+    /// The client needs an API secret and the session key of the user.
+    ///
+    /// # Example
+    /// ```no_run
+    /// # use lastfm_client::{LastFmClient, Scrobble};
+    /// # async fn example(client: LastFmClient) -> Result<(), Box<dyn std::error::Error>> {
+    /// let result = client
+    ///     .scrobble(Scrobble::new("Radiohead", "Karma Police", 1_700_000_000).album("OK Computer"))
+    ///     .send()
+    ///     .await?;
+    /// println!("{} accepted, {} ignored", result.accepted, result.ignored);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn scrobble(&self, scrobble: Scrobble) -> ScrobbleRequestBuilder {
+        ScrobbleRequestBuilder::new(self.http.clone(), self.config.clone(), vec![scrobble])
+    }
+
+    /// Get a builder for a scrobble request with many scrobbles
+    ///
+    /// A request has 1 to 50 scrobbles.
+    pub fn scrobble_batch(
+        &self,
+        scrobbles: impl IntoIterator<Item = Scrobble>,
+    ) -> ScrobbleRequestBuilder {
+        ScrobbleRequestBuilder::new(
+            self.http.clone(),
+            self.config.clone(),
+            scrobbles.into_iter().collect(),
+        )
+    }
+
+    /// Get a builder to tell Last.fm which track the user plays now
+    ///
+    /// The client needs an API secret and the session key of the user.
+    pub fn now_playing(
+        &self,
+        artist: impl Into<String>,
+        track: impl Into<String>,
+    ) -> NowPlayingRequestBuilder {
+        NowPlayingRequestBuilder::new(
+            self.http.clone(),
+            self.config.clone(),
+            artist.into(),
+            track.into(),
+        )
+    }
+
+    /// Get a builder to love a track
+    ///
+    /// The client needs an API secret and the session key of the user.
+    pub fn love(&self, artist: impl Into<String>, track: impl Into<String>) -> LoveRequestBuilder {
+        LoveRequestBuilder::new(
+            self.http.clone(),
+            self.config.clone(),
+            artist.into(),
+            track.into(),
+            true,
+        )
+    }
+
+    /// Get a builder to remove the love of a track
+    ///
+    /// The client needs an API secret and the session key of the user.
+    pub fn unlove(
+        &self,
+        artist: impl Into<String>,
+        track: impl Into<String>,
+    ) -> LoveRequestBuilder {
+        LoveRequestBuilder::new(
+            self.http.clone(),
+            self.config.clone(),
+            artist.into(),
+            track.into(),
+            false,
         )
     }
 

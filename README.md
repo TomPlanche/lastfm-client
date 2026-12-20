@@ -356,6 +356,62 @@ if let Some(range) = ranges.first() {
 }
 ```
 
+### Authentication and write methods
+
+The write methods change the data of a user: `scrobble`, `now_playing`, `love` and `unlove`. They need an API secret and a session key. The API secret is the "shared secret" of your Last.fm API account. The session key identifies a user who authorized your application.
+
+Get a session key once, in 3 steps:
+
+```rust
+let client = LastFmClient::builder()
+    .api_key("your_api_key")
+    .api_secret("your_shared_secret")
+    .build_client()?;
+
+// 1. Get a token
+let token = client.auth_token().fetch().await?;
+
+// 2. Send the user to this URL. The user authorizes the application.
+println!("Open {}", client.auth_url(&token));
+
+// 3. After the authorization, get the session
+let session = client.auth_session(&token).fetch().await?;
+println!("Session key of {}: {}", session.name, session.key);
+```
+
+The session key does not expire. Store it in a safe place. Then set it in the configuration. You can also use the environment variables `LAST_FM_API_SECRET` and `LAST_FM_SESSION_KEY`.
+
+```rust
+use lastfm_client::{LastFmClient, Scrobble};
+
+let client = LastFmClient::builder()
+    .api_key("your_api_key")
+    .api_secret("your_shared_secret")
+    .session_key("your_session_key")
+    .build_client()?;
+
+// Tell Last.fm which track plays now
+client.now_playing("Radiohead", "Karma Police").album("OK Computer").send().await?;
+
+// Scrobble a track that the user played (Unix timestamp of the start)
+let result = client
+    .scrobble(Scrobble::new("Radiohead", "Karma Police", 1_700_000_000).album("OK Computer"))
+    .send()
+    .await?;
+println!("{} accepted, {} ignored", result.accepted, result.ignored);
+
+// Scrobble up to 50 tracks in one request
+let result = client.scrobble_batch(vec![/* Scrobble values */]).send().await?;
+
+// Love and unlove a track
+client.love("Radiohead", "Karma Police").send().await?;
+client.unlove("Radiohead", "Karma Police").send().await?;
+```
+
+Last.fm can ignore a scrobble, for example when the timestamp is more than 14 days old. In this case the request succeeds, and `result.scrobbles[i].ignored` shows the reason. Scrobble only the tracks that the user played. The Last.fm terms of service forbid false scrobbles.
+
+The client retries a write request after a temporary error, as it does for a read request. Last.fm ignores a scrobble that it already has, so a retry does not make a double scrobble.
+
 ### Error handling
 
 `LastFmError` tells you if you can retry a request:
@@ -561,6 +617,37 @@ client.track_info("artist", "track")
     .autocorrect(true)
     .username("username")  // Add the play count and the loved state of this user
     .fetch()               // TrackInfo
+```
+
+### Authentication and write methods (API reference)
+
+```rust
+client.auth_token().fetch()                  // String, needs the API secret
+client.auth_url(&token)                      // String, no request
+client.auth_session(token).fetch()           // Session { name, key, subscriber }
+
+// These methods need the API secret and the session key
+client.scrobble(Scrobble)                    // ScrobbleRequestBuilder
+    .push(Scrobble)                          // Add a scrobble (50 at most)
+    .send()                                  // ScrobbleResult
+client.scrobble_batch(impl IntoIterator<Item = Scrobble>) // The same, from a list
+client.now_playing("artist", "track")
+    .album(&str)                             // Optional
+    .album_artist(&str)                      // Optional
+    .track_number(u32)                       // Optional
+    .duration(u32)                           // Optional, in seconds
+    .mbid(&str)                              // Optional
+    .send()                                  // ()
+client.love("artist", "track").send()        // ()
+client.unlove("artist", "track").send()      // ()
+
+Scrobble::new("artist", "track", timestamp)
+    .album(&str)
+    .album_artist(&str)
+    .track_number(u32)
+    .duration(u32)                           // In seconds
+    .mbid(&str)
+    .chosen_by_user(bool)
 ```
 
 ### Top tags

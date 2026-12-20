@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New methods to change the data of a user: `scrobble`, `scrobble_batch`, `now_playing`, `love` and `unlove`. They call `track.scrobble`, `track.updateNowPlaying`, `track.love` and `track.unlove`. A scrobble request has 1 to 50 scrobbles. The `Scrobble` type holds one scrobble, and `ScrobbleResult` shows which scrobbles Last.fm accepted and ignored.
+- New methods for the authentication: `auth_token`, `auth_url` and `auth_session`. They call `auth.getToken` and `auth.getSession`, and they return a `Session` with the session key.
+- `ConfigBuilder::api_secret` and `ConfigBuilder::session_key`, with the environment variables `LAST_FM_API_SECRET` and `LAST_FM_SESSION_KEY`. The `Debug` output of `Config` and `Session` hides the secret and the session key.
+- The `HttpClient` trait has a new method, `post`. The default implementation returns an error, so an existing implementation keeps compiling. `ReqwestClient`, `MockClient`, `RetryClient` and `RateLimitedClient` implement it.
+- The crate now depends on `md5`, to sign the requests.
+
 ## [6.2.0] - 2026-12-20
 
 ### Added
