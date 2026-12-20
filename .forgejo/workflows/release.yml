@@ -1,7 +1,8 @@
 # Publishes the crate to crates.io when a tag vX.Y.Z is pushed. The job needs the
 # secret CARGO_REGISTRY_TOKEN: a crates.io token with the scope publish-update.
-# Forgejo reads .forgejo/workflows and ignores .github/workflows. This file is a
-# copy of .github/workflows/release.yml. Keep the 2 files in sync.
+# Only Forgejo publishes the crate. GitHub gets the same tag through a mirror, so a
+# copy of this workflow in .github/workflows would publish the same version a second
+# time and fail. Do not add that copy.
 
 name: Release
 
