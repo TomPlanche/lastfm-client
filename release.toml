@@ -1,4 +1,4 @@
-# Configuration of cargo-release. See RELEASING.md for the steps.
+# Configuration of cargo-release.
 
 # Release only from the main branch.
 allow-branch = ["main"]

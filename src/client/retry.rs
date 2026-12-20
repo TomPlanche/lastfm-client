@@ -1,5 +1,6 @@
 use crate::client::HttpClient;
 use crate::error::Result;
+use crate::url_builder::QueryParams;
 use async_trait::async_trait;
 use std::time::Duration;
 
@@ -190,10 +191,28 @@ impl<C> RetryClient<C> {
 #[async_trait]
 impl<C: HttpClient + Send + Sync> HttpClient for RetryClient<C> {
     async fn get(&self, url: &str) -> Result<serde_json::Value> {
+        self.with_retries(|| self.inner.get(url)).await
+    }
+
+    /// A POST request uses the same retry policy as a GET request. Last.fm ignores a scrobble
+    /// that it already has (same artist, track and time), and the other write methods
+    /// give the same result when they run again.
+    async fn post(&self, url: &str, form: &QueryParams) -> Result<serde_json::Value> {
+        self.with_retries(|| self.inner.post(url, form)).await
+    }
+}
+
+impl<C: HttpClient + Send + Sync> RetryClient<C> {
+    /// Run `request`, and run it again if the error is retryable and attempts remain.
+    async fn with_retries<F, Fut>(&self, request: F) -> Result<serde_json::Value>
+    where
+        F: Fn() -> Fut + Send,
+        Fut: std::future::Future<Output = Result<serde_json::Value>> + Send,
+    {
         let mut attempts = 0;
 
         loop {
-            match self.inner.get(url).await {
+            match request().await {
                 Ok(response) => return Ok(response),
                 Err(e) if e.is_retryable() && attempts < self.policy.max_attempts => {
                     attempts += 1;
@@ -315,6 +334,37 @@ mod tests {
             let failure = self.failures.lock().pop();
             failure.map_or_else(|| Ok(serde_json::json!({ "ok": true })), Err)
         }
+
+        async fn post(&self, url: &str, _form: &QueryParams) -> Result<serde_json::Value> {
+            self.get(url).await
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_retry_client_retries_post_requests() {
+        use crate::error::LastFmError;
+
+        let flaky = FlakyClient {
+            failures: parking_lot::Mutex::new(vec![LastFmError::Http {
+                status: 503,
+                source: None,
+            }]),
+            calls: std::sync::atomic::AtomicU32::new(0),
+        };
+        let retry_client = RetryClient::new(flaky, RetryPolicy::exponential(3));
+
+        let result = retry_client
+            .post("http://example.com", &QueryParams::new())
+            .await;
+
+        assert!(result.is_ok());
+        assert_eq!(
+            retry_client
+                .inner()
+                .calls
+                .load(std::sync::atomic::Ordering::SeqCst),
+            2
+        );
     }
 
     #[tokio::test(start_paused = true)]

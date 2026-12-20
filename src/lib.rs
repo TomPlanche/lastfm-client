@@ -63,12 +63,13 @@ pub mod prelude {
 
 // Re-export API clients
 pub use api::{
-    AlbumInfoRequestBuilder, ArtistInfoRequestBuilder, FriendsRequestBuilder,
-    LovedTracksRequestBuilder, PersonalTagsRequestBuilder, ProgressCallback,
-    RecentTracksRequestBuilder, TopAlbumsRequestBuilder, TopArtistsRequestBuilder,
-    TopTagsRequestBuilder, TopTracksRequestBuilder, TrackInfoRequestBuilder,
-    UserInfoRequestBuilder, WeeklyAlbumChartRequestBuilder, WeeklyArtistChartRequestBuilder,
-    WeeklyChartListRequestBuilder, WeeklyTrackChartRequestBuilder,
+    AlbumInfoRequestBuilder, ArtistInfoRequestBuilder, AuthSessionRequestBuilder,
+    AuthTokenRequestBuilder, FriendsRequestBuilder, LoveRequestBuilder, LovedTracksRequestBuilder,
+    NowPlayingRequestBuilder, PersonalTagsRequestBuilder, ProgressCallback,
+    RecentTracksRequestBuilder, ScrobbleRequestBuilder, TopAlbumsRequestBuilder,
+    TopArtistsRequestBuilder, TopTagsRequestBuilder, TopTracksRequestBuilder,
+    TrackInfoRequestBuilder, UserInfoRequestBuilder, WeeklyAlbumChartRequestBuilder,
+    WeeklyArtistChartRequestBuilder, WeeklyChartListRequestBuilder, WeeklyTrackChartRequestBuilder,
 };
 pub use types::{
     AlbumInfo, AlbumInfoTrack, ArtistInfo, InfoTag, SimilarArtist, TrackInfo, TrackInfoAlbum, Wiki,
@@ -78,6 +79,7 @@ pub use types::{
     PersonalTaggedArtist, PersonalTaggedArtistsPage, PersonalTaggedTrack, PersonalTaggedTracksPage,
     UserInfo, UserTopTag, WeeklyAlbum, WeeklyArtist, WeeklyChartRange, WeeklyTrack,
 };
+pub use types::{IgnoredMessage, Scrobble, ScrobbleOutcome, ScrobbleResult, Session};
 
 // Re-export SQLite traits when feature is enabled
 #[cfg(feature = "sqlite")]

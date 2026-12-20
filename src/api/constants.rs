@@ -49,6 +49,24 @@ pub const METHOD_ALBUM_INFO: &str = "album.getinfo";
 /// Last.fm API method for fetching the details of a track
 pub const METHOD_TRACK_INFO: &str = "track.getinfo";
 
+/// Last.fm API method for fetching a token
+pub const METHOD_AUTH_GET_TOKEN: &str = "auth.getToken";
+
+/// Last.fm API method for fetching a session
+pub const METHOD_AUTH_GET_SESSION: &str = "auth.getSession";
+
+/// Last.fm API method for scrobbling tracks
+pub const METHOD_TRACK_SCROBBLE: &str = "track.scrobble";
+
+/// Last.fm API method for updating the track that plays now
+pub const METHOD_TRACK_UPDATE_NOW_PLAYING: &str = "track.updateNowPlaying";
+
+/// Last.fm API method for loving a track
+pub const METHOD_TRACK_LOVE: &str = "track.love";
+
+/// Last.fm API method for removing the love of a track
+pub const METHOD_TRACK_UNLOVE: &str = "track.unlove";
+
 /// Maximum number of tracks that can be fetched in a single API request
 pub const API_MAX_LIMIT: u32 = 1000;
 

@@ -1,6 +1,6 @@
 [package]
 name = "lastfm-client"
-version = "6.2.0"
+version = "6.3.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A modern, async Rust library for fetching and analyzing Last.fm user data"
@@ -37,6 +37,7 @@ thiserror = "2.0"
 tokio = { version = "1.54.1", features = ["time"] }
 tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
+md5 = "0.8.1"
 
 [dev-dependencies]
 # `dotenvy` and the full `tokio` are for the examples and the tests. `proptest` is for the tests.

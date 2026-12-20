@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use crate::config::Config;
 use crate::error::{LastFmError, LastFmErrorResponse, Result};
+use crate::url_builder::QueryParams;
 
 /// Last.fm error code for "Rate limit exceeded"
 const RATE_LIMIT_ERROR_CODE: u32 = 29;
@@ -132,6 +133,21 @@ fn api_error_from_json(
 pub trait HttpClient: Send + Sync + std::fmt::Debug {
     /// Perform a GET request and return the response as JSON
     async fn get(&self, url: &str) -> Result<serde_json::Value>;
+
+    /// Perform a POST request with a form body and return the response as JSON
+    ///
+    /// Last.fm needs POST requests for the methods that change data. The default
+    /// implementation returns an error, so an existing implementation of this trait keeps
+    /// compiling. It then cannot call these methods.
+    ///
+    /// # Errors
+    /// The default implementation always returns [`LastFmError::Config`].
+    async fn post(&self, url: &str, form: &QueryParams) -> Result<serde_json::Value> {
+        let _ = (url, form);
+        Err(LastFmError::Config(
+            "this HTTP client does not support POST requests".to_string(),
+        ))
+    }
 }
 
 /// Production HTTP client using reqwest
@@ -194,10 +210,13 @@ impl Default for ReqwestClient {
     }
 }
 
-#[async_trait]
-impl HttpClient for ReqwestClient {
-    async fn get(&self, url: &str) -> Result<serde_json::Value> {
-        let response = self.client.get(url).send().await?;
+impl ReqwestClient {
+    /// Read the response of a request: rate limit, HTTP status, JSON body and API error
+    async fn read_response(
+        &self,
+        response: reqwest::Response,
+        url: &str,
+    ) -> Result<serde_json::Value> {
         let status = response.status();
 
         // Check for rate limiting via HTTP 429
@@ -260,6 +279,44 @@ impl HttpClient for ReqwestClient {
     }
 }
 
+#[async_trait]
+impl HttpClient for ReqwestClient {
+    async fn get(&self, url: &str) -> Result<serde_json::Value> {
+        let response = self.client.get(url).send().await?;
+        self.read_response(response, url).await
+    }
+
+    async fn post(&self, url: &str, form: &QueryParams) -> Result<serde_json::Value> {
+        // The body holds the API key, the session key and the signature, so the code never
+        // logs it. The `url` does not hold them.
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(form)
+            .finish();
+        let response = self
+            .client
+            .post(url)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(body)
+            .send()
+            .await?;
+
+        // The method is in the body, not in the URL. An error and a log line name the method
+        // from the URL, so this URL has the method (and no secret) for them.
+        let named_url = form.get("method").map_or_else(
+            || url.to_string(),
+            |method| {
+                crate::url_builder::Url::new(url)
+                    .add_args(QueryParams::from([("method".to_string(), method.clone())]))
+                    .build()
+            },
+        );
+        self.read_response(response, &named_url).await
+    }
+}
+
 /// Mock HTTP client for testing
 #[derive(Debug, Clone)]
 pub struct MockClient {
@@ -307,6 +364,24 @@ impl HttpClient for MockClient {
             })?;
 
         // Last.fm returns errors with HTTP 200, so the mock does the same check
+        if let Some(error) = api_error_from_json(&json, url, RATE_LIMIT_DEFAULT_DELAY) {
+            return Err(error);
+        }
+
+        Ok(json)
+    }
+
+    async fn post(&self, url: &str, form: &QueryParams) -> Result<serde_json::Value> {
+        // The method is in the form body, as for a real request
+        let method = form
+            .get("method")
+            .ok_or_else(|| LastFmError::Config("No method parameter in mock form".to_string()))?;
+
+        let json =
+            self.responses.get(method).cloned().ok_or_else(|| {
+                LastFmError::Config(format!("No mock response for method: {method}"))
+            })?;
+
         if let Some(error) = api_error_from_json(&json, url, RATE_LIMIT_DEFAULT_DELAY) {
             return Err(error);
         }
