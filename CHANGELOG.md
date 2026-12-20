@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.1.0] - 2026-12-20
+
 ### Added
 
 - Three new methods read the details of an artist, an album, and a track: `artist_info`, `album_info`, and `track_info`. They call `artist.getInfo`, `album.getInfo`, and `track.getInfo`. They return `ArtistInfo`, `AlbumInfo`, and `TrackInfo`. Each builder has `autocorrect` and `username`. The artist and album builders also have `lang`. These methods do not need a user name, and they do not need a session key.
