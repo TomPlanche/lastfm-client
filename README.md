@@ -149,6 +149,24 @@ let currently_playing = client
 let stats = client.recent_tracks("username").limit(100).analyze(5).await?;
 ```
 
+### Stream a long history
+
+`fetch` keeps all the items in memory. For a long history, use `stream`. It gives one item at a time and keeps at most `max_concurrent_requests` pages in memory. The method makes the first request and then returns. The stream makes the other requests while you read it.
+
+`stream` is available for recent tracks, loved tracks, top tracks, top artists and top albums. Recent tracks also have `stream_extended`. You need the `futures` crate to read the stream.
+
+```rust
+use futures::StreamExt;
+
+let mut tracks = client.recent_tracks("username").unlimited().stream().await?;
+while let Some(track) = tracks.next().await {
+    let track = track?;
+    println!("{:?}", track.name);
+}
+```
+
+The progress callback is not called for a stream. After the first error, the stream ends.
+
 ### Save and update files
 
 `fetch_and_save` writes a new timestamped file. `fetch_and_update` writes only the entries that are newer than the last entry of the file. On the first call, `fetch_and_update` creates the file with a full fetch.
@@ -431,6 +449,8 @@ client.recent_tracks("username")
     .on_progress(|fetched, total| { ... })   // Progress callback
     .fetch()                                 // TrackList<RecentTrack>
     .fetch_extended()                        // TrackList<RecentTrackExtended>
+    .stream()                                // Stream of Result<RecentTrack>
+    .stream_extended()                       // Stream of Result<RecentTrackExtended>
     .check_currently_playing()               // Option<RecentTrack>
     .analyze(usize)                          // Statistics
     .analyze_and_print(usize)                // Statistics, printed

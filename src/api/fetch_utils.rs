@@ -54,7 +54,8 @@ pub(crate) fn info_params(
     params
 }
 
-use futures::{StreamExt, stream};
+use futures::stream::BoxStream;
+use futures::{StreamExt, future, stream};
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 
@@ -135,18 +136,25 @@ fn take_counted<R: ResourceContainer>(items: Vec<R::ItemType>, limit: u32) -> Ve
         .collect()
 }
 
-/// Generic function to fetch things with pagination
-pub(in crate::api) async fn fetch<T, R>(
+/// The pages of a paginated request, in order.
+type PageStream<T> = BoxStream<'static, Result<Vec<T>>>;
+
+/// Ask Last.fm for the total, then build the stream of the pages.
+///
+/// Returns the number of items that the stream gives, and the stream of pages. At most
+/// `max_concurrent_requests` pages are in memory at the same time, so a stream of a very
+/// large list does not fill the memory.
+async fn fetch_pages<T, R>(
     http: Arc<dyn HttpClient>,
-    config: Arc<Config>,
+    config: &Config,
     username: String,
     method: &str,
     limit: TrackLimit,
     additional_params: QueryParams,
-    on_progress: Option<&ProgressCallback>,
-) -> Result<Vec<T>>
+) -> Result<(u32, PageStream<T>)>
 where
-    R: DeserializeOwned + ResourceContainer<ItemType = T>,
+    T: Send + 'static,
+    R: DeserializeOwned + ResourceContainer<ItemType = T> + Send + 'static,
 {
     let mut base_params = QueryParams::new();
     base_params.insert("api_key".to_string(), config.api_key().to_string());
@@ -169,12 +177,7 @@ where
     };
 
     if final_limit == 0 {
-        return Ok(Vec::new());
-    }
-
-    // Report initial state (total known, nothing fetched yet)
-    if let Some(cb) = on_progress {
-        cb(0, final_limit);
+        return Ok((0, stream::empty().boxed()));
     }
 
     if final_limit <= API_MAX_LIMIT {
@@ -183,15 +186,11 @@ where
         single_params.insert("limit".to_string(), final_limit.to_string());
         single_params.insert("page".to_string(), "1".to_string());
 
-        let response: R = fetch_json(&http, &single_params).await?;
-        let items: Vec<T> = take_counted::<R>(response.items(), final_limit);
-
-        if let Some(cb) = on_progress {
-            #[allow(clippy::cast_possible_truncation)]
-            cb(items.len() as u32, final_limit);
-        }
-
-        return Ok(items);
+        let page = async move {
+            let response: R = fetch_json(&http, &single_params).await?;
+            Ok(take_counted::<R>(response.items(), final_limit))
+        };
+        return Ok((final_limit, stream::once(page).boxed()));
     }
 
     // Fetch every page, at most `max_concurrent_requests` pages at the same
@@ -200,8 +199,8 @@ where
     // last page would return items of the previous page again. The last page
     // is cut to the requested limit instead.
     let page_count = final_limit.div_ceil(API_MAX_LIMIT);
-    let mut pages = stream::iter(1..=page_count)
-        .map(|page| {
+    let pages = stream::iter(1..=page_count)
+        .map(move |page| {
             let mut page_params = base_params.clone();
             page_params.insert("limit".to_string(), API_MAX_LIMIT.to_string());
             page_params.insert("page".to_string(), page.to_string());
@@ -216,6 +215,35 @@ where
         // `buffered` keeps the pages in order
         .buffered(config.max_concurrent_requests());
 
+    Ok((final_limit, pages.boxed()))
+}
+
+/// Generic function to fetch things with pagination
+pub(in crate::api) async fn fetch<T, R>(
+    http: Arc<dyn HttpClient>,
+    config: Arc<Config>,
+    username: String,
+    method: &str,
+    limit: TrackLimit,
+    additional_params: QueryParams,
+    on_progress: Option<&ProgressCallback>,
+) -> Result<Vec<T>>
+where
+    T: Send + 'static,
+    R: DeserializeOwned + ResourceContainer<ItemType = T> + Send + 'static,
+{
+    let (final_limit, mut pages) =
+        fetch_pages::<T, R>(http, &config, username, method, limit, additional_params).await?;
+
+    if final_limit == 0 {
+        return Ok(Vec::new());
+    }
+
+    // Report initial state (total known, nothing fetched yet)
+    if let Some(cb) = on_progress {
+        cb(0, final_limit);
+    }
+
     let mut all_items = Vec::new();
     while let Some(items) = pages.next().await {
         all_items.extend(items?);
@@ -227,6 +255,40 @@ where
     }
 
     Ok(all_items)
+}
+
+/// Generic function to fetch things with pagination, one item at a time.
+///
+/// The function makes the first request and then returns. The stream makes the other
+/// requests while the caller reads it. After the first error, the stream ends.
+pub(in crate::api) async fn fetch_stream<T, R>(
+    http: Arc<dyn HttpClient>,
+    config: Arc<Config>,
+    username: String,
+    method: &str,
+    limit: TrackLimit,
+    additional_params: QueryParams,
+) -> Result<BoxStream<'static, Result<T>>>
+where
+    T: Send + 'static,
+    R: DeserializeOwned + ResourceContainer<ItemType = T> + Send + 'static,
+{
+    let (_, pages) =
+        fetch_pages::<T, R>(http, &config, username, method, limit, additional_params).await?;
+
+    let items = pages
+        .flat_map(|page| match page {
+            Ok(items) => stream::iter(items.into_iter().map(Ok)).left_stream(),
+            Err(error) => stream::once(future::ready(Err(error))).right_stream(),
+        })
+        .scan(false, |failed, item| {
+            // Stop after the first error
+            let done = *failed;
+            *failed = item.is_err();
+            future::ready((!done).then_some(item))
+        });
+
+    Ok(items.boxed())
 }
 
 async fn fetch_json<T: DeserializeOwned>(
