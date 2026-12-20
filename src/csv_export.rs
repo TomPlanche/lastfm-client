@@ -4,7 +4,8 @@
 //! `Vec<TrackImage>`, …). These helpers write explicit column layouts for each supported type.
 //!
 //! Dispatch uses a `serde_json` round-trip so we can detect the element type without `unsafe`
-//! (this crate forbids `unsafe_code`).
+//! (this crate forbids `unsafe_code`). The `RecentTrack` and `RecentTrackExtended` types need an
+//! extra check, see `has_extended_artist`.
 
 use std::io::{self, ErrorKind, Result};
 
@@ -26,87 +27,77 @@ fn json_value<T: Serialize>(data: &[T]) -> Result<serde_json::Value> {
 }
 
 pub(crate) fn save_as_csv_dispatch<T: Serialize>(data: &[T], filename: &str) -> Result<()> {
-    let v = json_value(data)?;
-
-    if let Ok(tracks) = serde_json::from_value::<Vec<RecentTrack>>(v.clone()) {
-        return write_recent_tracks_csv(&tracks, filename, true);
-    }
-
-    if let Ok(tracks) = serde_json::from_value::<Vec<RecentTrackExtended>>(v.clone()) {
-        return write_recent_tracks_extended_csv(&tracks, filename, true);
-    }
-
-    if let Ok(tracks) = serde_json::from_value::<Vec<LovedTrack>>(v.clone()) {
-        return write_loved_tracks_csv(&tracks, filename, true);
-    }
-
-    if let Ok(tracks) = serde_json::from_value::<Vec<TopTrack>>(v.clone()) {
-        return write_top_tracks_csv(&tracks, filename, true);
-    }
-
-    if let Ok(rows) = serde_json::from_value::<Vec<TopArtist>>(v.clone()) {
-        return write_top_artists_csv(&rows, filename, true);
-    }
-
-    if let Ok(rows) = serde_json::from_value::<Vec<TopAlbum>>(v.clone()) {
-        return write_top_albums_csv(&rows, filename, true);
-    }
-
-    if let Ok(rows) = serde_json::from_value::<Vec<ScoredTrack>>(v.clone()) {
-        return write_scored_tracks_csv(&rows, filename, true);
-    }
-
-    if let Ok(rows) = serde_json::from_value::<Vec<ScoredArtist>>(v.clone()) {
-        return write_scored_artists_csv(&rows, filename, true);
-    }
-
-    if let Ok(rows) = serde_json::from_value::<Vec<ScoredAlbum>>(v) {
-        return write_scored_albums_csv(&rows, filename, true);
-    }
-
-    save_as_csv_serde(data, filename)
+    write_csv_dispatch(data, filename, true)
 }
 
 pub(crate) fn append_csv_rows_dispatch<T: Serialize>(data: &[T], file_path: &str) -> Result<()> {
+    write_csv_dispatch(data, file_path, false)
+}
+
+/// Return `true` if the rows are tracks with the artist object of an extended track.
+///
+/// A `RecentTrack` and a `RecentTrackExtended` both deserialize from the JSON of the other
+/// type, because almost all their fields are optional. The serialized artist tells them apart:
+/// the artist of a `RecentTrack` has `mbid` and `#text`, and the artist of a
+/// `RecentTrackExtended` also has `url` and `name`.
+fn has_extended_artist(rows: &serde_json::Value) -> bool {
+    rows.get(0)
+        .and_then(|row| row.get("artist"))
+        .is_some_and(|artist| artist.get("url").is_some())
+}
+
+/// Write the rows with the CSV layout of their type.
+///
+/// With `include_headers`, the function creates the file and writes the header row. Without
+/// it, the function appends the rows to an existing file.
+fn write_csv_dispatch<T: Serialize>(data: &[T], path: &str, include_headers: bool) -> Result<()> {
     let v = json_value(data)?;
 
-    if let Ok(tracks) = serde_json::from_value::<Vec<RecentTrack>>(v.clone()) {
-        return write_recent_tracks_csv(&tracks, file_path, false);
+    if !has_extended_artist(&v)
+        && let Ok(tracks) = serde_json::from_value::<Vec<RecentTrack>>(v.clone())
+    {
+        return write_recent_tracks_csv(&tracks, path, include_headers);
     }
 
     if let Ok(tracks) = serde_json::from_value::<Vec<RecentTrackExtended>>(v.clone()) {
-        return write_recent_tracks_extended_csv(&tracks, file_path, false);
+        return write_recent_tracks_extended_csv(&tracks, path, include_headers);
     }
 
     if let Ok(tracks) = serde_json::from_value::<Vec<LovedTrack>>(v.clone()) {
-        return write_loved_tracks_csv(&tracks, file_path, false);
+        return write_loved_tracks_csv(&tracks, path, include_headers);
     }
 
     if let Ok(tracks) = serde_json::from_value::<Vec<TopTrack>>(v.clone()) {
-        return write_top_tracks_csv(&tracks, file_path, false);
+        return write_top_tracks_csv(&tracks, path, include_headers);
     }
 
     if let Ok(rows) = serde_json::from_value::<Vec<TopArtist>>(v.clone()) {
-        return write_top_artists_csv(&rows, file_path, false);
+        return write_top_artists_csv(&rows, path, include_headers);
     }
 
     if let Ok(rows) = serde_json::from_value::<Vec<TopAlbum>>(v.clone()) {
-        return write_top_albums_csv(&rows, file_path, false);
+        return write_top_albums_csv(&rows, path, include_headers);
     }
 
     if let Ok(rows) = serde_json::from_value::<Vec<ScoredTrack>>(v.clone()) {
-        return write_scored_tracks_csv(&rows, file_path, false);
+        return write_scored_tracks_csv(&rows, path, include_headers);
     }
 
-    if let Ok(rows) = serde_json::from_value::<Vec<ScoredArtist>>(v.clone()) {
-        return write_scored_artists_csv(&rows, file_path, false);
+    // A scored artist has no `artist` field, so it never parses as a scored album. A scored album
+    // parses as a scored artist, because serde ignores the extra field. Check the album first.
+    if let Ok(rows) = serde_json::from_value::<Vec<ScoredAlbum>>(v.clone()) {
+        return write_scored_albums_csv(&rows, path, include_headers);
     }
 
-    if let Ok(rows) = serde_json::from_value::<Vec<ScoredAlbum>>(v) {
-        return write_scored_albums_csv(&rows, file_path, false);
+    if let Ok(rows) = serde_json::from_value::<Vec<ScoredArtist>>(v) {
+        return write_scored_artists_csv(&rows, path, include_headers);
     }
 
-    append_csv_rows_serde(data, file_path)
+    if include_headers {
+        save_as_csv_serde(data, path)
+    } else {
+        append_csv_rows_serde(data, path)
+    }
 }
 
 fn save_as_csv_serde<T: Serialize>(data: &[T], filename: &str) -> Result<()> {
